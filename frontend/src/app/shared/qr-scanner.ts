@@ -97,6 +97,9 @@ export class QrScanner implements OnDestroy {
   private canvas: HTMLCanvasElement | null = null;
   private canvasContext: CanvasRenderingContext2D | null = null;
   private barcodeDetector: BarcodeDetectorInstance | null = null;
+  // Fallback decoder. A field (not a direct jsQR call) so unit tests can replace it: the test
+  // bundle is prebuilt, so vi.mock('jsqr') does not reliably reach this component.
+  protected decodeQrImage: typeof jsQR = jsQR;
   // start() awaits camera permission and playback; teardown in between must not be undone.
   private destroyed = false;
 
@@ -235,7 +238,7 @@ export class QrScanner implements OnDestroy {
     }
     this.canvasContext.drawImage(video, 0, 0, width, height);
     const { data } = this.canvasContext.getImageData(0, 0, width, height);
-    const result = jsQR(data, width, height, { inversionAttempts: 'attemptBoth' });
+    const result = this.decodeQrImage(data, width, height, { inversionAttempts: 'attemptBoth' });
     return result?.data ? normalizeScannedQrCode(result.data) : null;
   }
 

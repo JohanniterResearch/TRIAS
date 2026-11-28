@@ -1,11 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import jsQR from 'jsqr';
-
 import { normalizeScannedQrCode, QrScanner } from './qr-scanner';
-
-vi.mock('jsqr', () => ({
-  default: vi.fn(),
-}));
 
 describe('normalizeScannedQrCode', () => {
   it('handles empty and whitespace-only inputs', () => {
@@ -144,9 +138,11 @@ describe('QrScanner', () => {
     delete (window as any).BarcodeDetector;
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     const token = 'a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890';
-    vi.mocked(jsQR).mockReturnValue({ data: token } as any);
+    // Replace the decoder on the instance instead of module-mocking jsqr (see decodeQrImage).
+    const decode = vi.fn(() => ({ data: token }) as any);
 
     const fixture = TestBed.createComponent(QrScanner);
+    (fixture.componentInstance as any).decodeQrImage = decode;
     fixture.detectChanges();
 
     const video = fixture.nativeElement.querySelector('video') as HTMLVideoElement;
@@ -165,11 +161,10 @@ describe('QrScanner', () => {
     fixture.componentInstance.scanned.subscribe(scanned);
 
     (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(300);
 
-    expect(jsQR).toHaveBeenCalled();
+    expect(decode).toHaveBeenCalled();
     expect(scanned).toHaveBeenCalledWith(token);
     expect(track.stop).toHaveBeenCalled();
 
