@@ -4,6 +4,10 @@ import { GuardRequirement, TokenType, tokenMatchesRequirement } from './auth.rul
 
 export type { GuardRequirement, TokenType };
 
+// T-11: a responder device (user or QR session) keeps working without the server for this long
+// after the session was last confirmed by the server, and is logged out locally afterwards.
+export const offlineGraceMs = 12 * 60 * 60 * 1000;
+
 export interface Session {
   token: string;
   refreshToken?: string;
@@ -13,6 +17,8 @@ export interface Session {
   requiresPasswordChange?: boolean;
   expired?: boolean;
   savedAt: string;
+  // Last time the server confirmed this session (validate-token); login/refresh update savedAt.
+  verifiedAt?: string;
 }
 
 interface AuthState {
@@ -35,6 +41,11 @@ export class AuthStore {
   readonly bearerToken = computed(() =>
     this.activeSession()?.expired ? null : (this.activeSession()?.token ?? null),
   );
+  // Moment the offline grace ends for the active session (T-11), or null without a session.
+  readonly offlineDeadline = computed(() => {
+    const session = this.activeSession();
+    return session && !session.expired ? this.graceDeadline(session) : null;
+  });
   readonly requiresPasswordChange = computed(
     () => this.activeSession()?.requiresPasswordChange === true,
   );
@@ -113,16 +124,52 @@ export class AuthStore {
     );
   }
 
+  // Records a successful server confirmation of the active session, extending its offline grace.
+  markVerified(): void {
+    const active = this.activeSession();
+    if (!active || active.expired) {
+      return;
+    }
+    const verified = { ...active, verifiedAt: new Date().toISOString() };
+    this.save(
+      active.tokenType === 'admin' || active.tokenType === 'leitstelle'
+        ? { admin: verified, responder: null }
+        : { admin: null, responder: verified },
+      false,
+    );
+  }
+
   hasPersistedSession(requirement: GuardRequirement): boolean {
     return this.sessionMatches(this.activeSession(), requirement);
   }
 
   sessionMatches(session: Session | null, requirement: GuardRequirement): boolean {
-    if (!session || session.expired || this.jwtExpired(session.token)) {
+    if (!session || session.expired) {
+      return false;
+    }
+    // An expired access token alone does not end a responder session while the device may be
+    // offline or the server unreachable: it stays usable locally within the 12-hour grace, and
+    // the server decides (401 -> refresh or logout) as soon as it can be reached again (T-11).
+    if (this.jwtExpired(session.token) && !this.withinOfflineGrace(session)) {
       return false;
     }
 
     return tokenMatchesRequirement(session.tokenType, requirement);
+  }
+
+  private withinOfflineGrace(session: Session): boolean {
+    return (
+      (session.tokenType === 'user' || session.tokenType === 'qr') &&
+      Date.now() < this.graceDeadline(session)
+    );
+  }
+
+  private graceDeadline(session: Session): number {
+    const confirmed = Math.max(
+      Date.parse(session.savedAt) || 0,
+      Date.parse(session.verifiedAt ?? '') || 0,
+    );
+    return confirmed + offlineGraceMs;
   }
 
   private withSavedAt(session: Omit<Session, 'savedAt'>): Session {

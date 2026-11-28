@@ -16,6 +16,7 @@ describe('route guard failure modes', () => {
     sessionIdentity: vi.fn(),
     sessionMatches: vi.fn(() => true),
     markExpired: vi.fn(),
+    markVerified: vi.fn(),
   };
   const api = { validateToken: vi.fn() };
   const router = { createUrlTree: vi.fn((parts: string[]) => ({ redirect: parts[0] })) };
