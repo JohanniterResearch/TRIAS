@@ -1108,6 +1108,7 @@ export interface components {
             humanReadableId?: string | null;
             /** Format: uuid */
             clientGeneratedId?: string | null;
+            /** @description Null for original patients; references original patient id when this patient is a scene copy. */
             copiedFromPatientId?: number | null;
             name?: string | null;
             triagefarbe?: components["schemas"]["TriageColor"] | null;
