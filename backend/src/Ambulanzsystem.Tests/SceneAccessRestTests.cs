@@ -234,8 +234,14 @@ public class SceneAccessRestTests(WebApplicationFactory<Program> factory) : ICla
         var exportForbidden = await qr.GetAsync($"/api/persons/{patientInB.id}/ambulanzprotokoll-page1/export");
         Assert.Equal(HttpStatusCode.Forbidden, exportForbidden.StatusCode);
 
+        // T-10: export is closed to QR sessions at policy level, so QR gets 403 before the patient
+        // is even looked up (no existence probing). A missing patient is still 404 for accounts
+        // that may export.
         var missingId = patientInB.id + 1_000_000;
-        var exportNotFound = await qr.GetAsync($"/api/persons/{missingId}/ambulanzprotokoll-page1/export");
+        var qrExportMissing = await qr.GetAsync($"/api/persons/{missingId}/ambulanzprotokoll-page1/export");
+        Assert.Equal(HttpStatusCode.Forbidden, qrExportMissing.StatusCode);
+
+        var exportNotFound = await admin.GetAsync($"/api/persons/{missingId}/ambulanzprotokoll-page1/export");
         Assert.Equal(HttpStatusCode.NotFound, exportNotFound.StatusCode);
     }
 

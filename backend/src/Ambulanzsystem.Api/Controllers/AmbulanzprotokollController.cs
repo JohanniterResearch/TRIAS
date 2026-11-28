@@ -196,7 +196,11 @@ public class AmbulanzprotokollController(AppDbContext db, AuditService audit, Sc
 
     // JSON export (FR-DOC-09): persists an immutable archive snapshot (FR-DOC-14) and
     // audit-logs the export action, distinct from the live/mutable AmbulanzprotokollPage1 row.
+    // T-10: QR sessions are limited to triage functions; exporting the archive is not one of them.
+    // CanCorrectFinalized already refuses QR below, but the policy makes that hold even if the
+    // in-action rule changes (defense in depth).
     [HttpGet("export")]
+    [Authorize(Policy = AuthPolicies.AuthenticatedUser)]
     public async Task<IActionResult> Export(int patientId)
     {
         var patient = await db.Patients.Include(p => p.OperationScene).FirstOrDefaultAsync(p => p.Id == patientId);
