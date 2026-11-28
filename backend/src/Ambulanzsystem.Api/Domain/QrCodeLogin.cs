@@ -18,4 +18,9 @@ public class QrCodeLogin : AuditableEntity
     public double ExpiresInHours { get; set; } = 12;
 
     public DateTime? RevokedAt { get; set; }
+
+    // Chosen when the code is generated and never changed afterwards: only QR sessions from a code
+    // marked "Leitstelle" may open the Lagebild (situation room). Carried into the QR token as the
+    // qr_leitstelle claim and re-checked against this column by SessionValidator on every request.
+    public bool IsLeitstelle { get; set; }
 }

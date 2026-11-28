@@ -47,7 +47,7 @@ public class AuthController(
             return Unauthorized(new ErrorResponse("QR code access has expired."));
         }
 
-        var issued = tokens.IssueQrToken(code.Id, code.EventSceneId, code.ExpiresAt!.Value);
+        var issued = tokens.IssueQrToken(code.Id, code.EventSceneId, code.ExpiresAt!.Value, code.IsLeitstelle);
         audit.LogLogin(code.Id, TokenTypes.Qr, "qr_code_login", code.Id);
         await db.SaveChangesAsync();
 

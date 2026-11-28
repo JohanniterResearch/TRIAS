@@ -3,7 +3,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ApiClient, ApiRequestError } from '../../api/api-client';
-import { AdminDashboard } from './admin-dashboard';
+import { AdminDashboard, loginQrCaption } from './admin-dashboard';
 
 function inputEvent(value: string): Event {
   return { target: { value } } as unknown as Event;
@@ -398,5 +398,39 @@ describe('AdminDashboard detailed patient display', () => {
       source: 'existing',
       qrReference: 'opaque-qr',
     });
+  });
+});
+
+describe('AdminDashboard login QR Leitstelle marking (T-17)', () => {
+  const code = {
+    id: 1,
+    qrToken: 'token',
+    eventSceneId: 7,
+    createdAt: '2026-11-28T00:00:00Z',
+    isLeitstelle: false,
+  };
+
+  it('sends the Leitstelle choice when generating codes, unchecked by default', () => {
+    const generateLoginQrCodes = vi.fn(() => of([{ ...code, isLeitstelle: true }]));
+    TestBed.configureTestingModule({
+      providers: [{ provide: ApiClient, useValue: { generateLoginQrCodes } }],
+    });
+    const dashboard = TestBed.runInInjectionContext(() => new AdminDashboard());
+
+    expect(dashboard['loginQrForm'].controls.isLeitstelle.value).toBe(false);
+    dashboard['loginQrForm'].patchValue({ eventSceneId: 7, isLeitstelle: true });
+    dashboard['generateLoginQr']();
+
+    expect(generateLoginQrCodes).toHaveBeenCalledWith(
+      expect.objectContaining({ eventSceneId: 7, isLeitstelle: true }),
+    );
+    expect(dashboard['loginQrPreviewItems']()[0].label).toContain('Leitstelle');
+  });
+
+  it('marks only Leitstelle codes in list and printout captions', () => {
+    expect(loginQrCaption({ ...code, isLeitstelle: true })).toBe(
+      'Responder QR · Event 7 · Leitstelle',
+    );
+    expect(loginQrCaption(code)).toBe('Responder QR · Event 7');
   });
 });

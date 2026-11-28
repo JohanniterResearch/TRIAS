@@ -11,7 +11,9 @@ namespace Ambulanzsystem.Api.Realtime;
 // contract/schemas/realtime-messages.md. Best-effort dashboard refresh (master-plan realtime
 // default) — DB writes are the source of truth; JoinScene's snapshot is the reconnect recovery
 // path, so there is no missed-message replay to implement.
-[Authorize(Policy = AuthPolicies.TriageWrite)]
+// The hub only feeds the Lagebild (situation room), so it follows the same policy as its REST
+// endpoints: QR sessions may connect only with a login code marked "Leitstelle" (T-17).
+[Authorize(Policy = AuthPolicies.LagebildRead)]
 public class SceneHub(AppDbContext db, AuditService audit, RealtimePatientMapper patientMapper,
     SessionValidator sessions, SceneSubscriptions subscriptions) : Hub
 {

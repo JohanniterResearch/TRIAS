@@ -614,6 +614,10 @@ namespace Ambulanzsystem.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("first_login");
 
+                    b.Property<bool>("IsLeitstelle")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_leitstelle");
+
                     b.Property<string>("QrToken")
                         .IsRequired()
                         .HasMaxLength(128)

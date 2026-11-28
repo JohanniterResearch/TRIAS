@@ -53,7 +53,7 @@ public class TeamsController(AppDbContext db, SceneNotifier notifier, AuditServi
     }
 
     [HttpGet]
-    [Authorize(Policy = AuthPolicies.TriageWrite)]
+    [Authorize(Policy = AuthPolicies.LagebildRead)]
     [AuditRead("team_list", AuditIdSource.Query, "operationSceneId")]
     public async Task<IActionResult> List([FromQuery] int operationSceneId)
     {
@@ -71,7 +71,7 @@ public class TeamsController(AppDbContext db, SceneNotifier notifier, AuditServi
     // with value null clears that field; a key that is absent leaves it unchanged. Plain record
     // binding can't distinguish "absent" from "null", so this reads the raw JSON body instead.
     [HttpPut("{id:int}")]
-    [Authorize(Policy = AuthPolicies.TriageWrite)]
+    [Authorize(Policy = AuthPolicies.LagebildRead)]
     public async Task<IActionResult> Update(int id, [FromBody] JsonElement body)
     {
         var team = await db.Teams.FindAsync(id);

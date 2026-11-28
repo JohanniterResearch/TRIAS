@@ -463,6 +463,7 @@ paths:
                 number: { type: integer, minimum: 1, maximum: 500 }
                 eventSceneId: { type: integer, description: Top-level scene (event) the codes grant access to. }
                 expiresInHours: { type: number, default: 12, description: Access window from first login (FR-AUTH-08). }
+                isLeitstelle: { type: boolean, default: false, description: Marks the codes as "Leitstelle" - only their QR sessions may open the Lagebild. Fixed at generation. }
       responses:
         "201":
           description: Generated codes.
@@ -685,7 +686,7 @@ paths:
       tags: [teams]
       operationId: listTeams
       description: Lists the coordination teams assigned to the requested operation scene.
-      summary: List teams for a scene. Policy TriageWrite.
+      summary: List teams for a scene. Policy LagebildRead (QR sessions only with a Leitstelle-marked login code).
       parameters:
         - name: operationSceneId
           in: query
@@ -709,7 +710,7 @@ paths:
         Updates the supplied coordination fields for the identified team. Team coordination is
         online-only in V1: requests carry no client timestamp, disjoint fields are updated
         independently, and concurrent writes to the same field use database-arrival order.
-      summary: Update any subset of optional coordination fields (FR-TEAM-07 — every field independently optional/clearable). Policy TriageWrite.
+      summary: Update any subset of optional coordination fields (FR-TEAM-07 — every field independently optional/clearable). Policy LagebildRead (QR sessions only with a Leitstelle-marked login code).
       parameters: [{ $ref: "#/components/parameters/idPath" }]
       requestBody:
         required: true
@@ -740,7 +741,7 @@ paths:
       tags: [persons]
       operationId: listPersons
       description: Lists patients linked to the requested visible operation scene and records the read in the audit log.
-      summary: List patients linked to a scene (situation room + patient overview). Policy TriageWrite. Every request is read-audit-logged (D7).
+      summary: List patients linked to a scene (situation room + patient overview). Policy LagebildRead (QR sessions only with a Leitstelle-marked login code). Every request is read-audit-logged (D7).
       parameters:
         - name: operationSceneId
           in: query
@@ -1464,7 +1465,7 @@ components:
 
     LoginQrCode:
       type: object
-      required: [id, qrToken, eventSceneId, createdAt]
+      required: [id, qrToken, eventSceneId, createdAt, isLeitstelle]
       properties:
         id: { type: integer }
         qrToken: { type: string }
@@ -1474,6 +1475,7 @@ components:
         expiresInHours: { type: number }
         revokedAt: { type: [string, "null"], format: date-time }
         createdAt: { type: string, format: date-time }
+        isLeitstelle: { type: boolean, description: QR sessions of this code may open the Lagebild (situation room, teams, realtime hub). }
 
     OperationScene:
       type: object
