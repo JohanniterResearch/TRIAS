@@ -1151,7 +1151,7 @@ paths:
         ignored, including when the stored value is zero. A newer order advances the region time
         even if its value is unchanged. Equal timestamps retain arrival-order behavior. Orders
         without a timestamp retain unconditional assignment and do not change the region time.
-        Device times are not clamped. Retain the original timestamp and key on retry.
+        Future device times are clamped to server time for comparison and region-time storage; the original timestamp remains part of the idempotency checksum and audit request. Retain the original timestamp and key on retry.
         A stale order completes with HTTP 200 and writeResult.outcome=rejected,
         conflictReason=older_edit, the affected bodyPartId and its current serverValue (including 0).
         Its decision is persisted with the key: retries keep that decision but return the current

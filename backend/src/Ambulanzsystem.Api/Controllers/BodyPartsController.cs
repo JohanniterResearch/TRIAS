@@ -79,21 +79,24 @@ public class BodyPartsController(AppDbContext db, AuditService audit, SceneNotif
         var before = parts.GetValueOrDefault(request.BodyPartId, 0);
         var after = request.IsClicked ? 1 : 0;
         DateTime? storedTime = regionTimes.TryGetValue(request.BodyPartId, out var knownTime) ? knownTime : null;
-        if (request.ClientUpdatedAt is DateTime editTime)
+        var now = DateTime.UtcNow;
+        DateTime? effectiveTime = request.ClientUpdatedAt is DateTime clientTime
+            ? (clientTime < now ? clientTime : now) : null;
+        if (effectiveTime is DateTime editTime)
         {
             if (regionTimes.TryGetValue(request.BodyPartId, out var previousTime) && previousTime > editTime)
             {
                 // Persist the processed order even when stale, so its retry has no new effects.
                 if (processedWrite is not null) processedWrite.RejectedAsStale = true;
                 audit.LogBodyPartWrite(User, body.Id, request.Idpatient, request.BodyPartId,
-                    writeId, before, storedTime, after, editTime, rejected: true);
+                    writeId, before, storedTime, after, request.ClientUpdatedAt, rejected: true, effectiveTime: effectiveTime);
                 await db.SaveChangesAsync();
                 await tx.CommitAsync();
                 return Ok(new BodyPartsResponse(request.Idpatient, parts, body.UpdatedAt,
                     Result(true, request.BodyPartId, parts)));
             }
 
-            // Equal times keep the existing arrival-order behavior; clock policy remains open.
+            // Equal effective times keep the existing arrival-order behavior.
             // Persist newer times even for a same-value assignment or a removal.
             regionTimes[request.BodyPartId] = editTime;
             body.RegionTimestampsJson = JsonSerializer.Serialize(regionTimes);
@@ -103,7 +106,7 @@ public class BodyPartsController(AppDbContext db, AuditService audit, SceneNotif
         body.BodyPartsJson = JsonSerializer.Serialize(parts);
 
         audit.LogBodyPartWrite(User, body.Id, request.Idpatient, request.BodyPartId,
-            writeId, before, storedTime, after, request.ClientUpdatedAt, rejected: false);
+            writeId, before, storedTime, after, request.ClientUpdatedAt, rejected: false, effectiveTime: effectiveTime);
 
         await db.SaveChangesAsync();
         await tx.CommitAsync();

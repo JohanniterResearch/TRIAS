@@ -25,7 +25,7 @@ async function items(page: Page, name: string, store: string): Promise<any[]> {
 }
 
 for (const manual of [true, false]) {
-  test(`${manual ? 'manual intake' : 'QR order'} is durable before first send and keeps identity after reload`, async ({
+  test(`${manual ? 'manual intake remains durable across reload' : 'QR order retries explicitly without later replay'}`, async ({
     page,
     context,
   }) => {
@@ -69,9 +69,9 @@ for (const manual of [true, false]) {
         saved.some((item) =>
           manual ? item.body.clientGeneratedId === body.clientGeneratedId : item.writeId === key,
         ),
-      ).toBe(true);
+      ).toBe(manual);
       if (!recover) {
-        await context.setOffline(true);
+        if (manual) await context.setOffline(true);
         await route.abort('failed');
         failed++;
         return;
@@ -98,6 +98,47 @@ for (const manual of [true, false]) {
     // failure, including the journal's immediate retry, before exercising offline recovery.
     await expect.poll(() => failed).toBeGreaterThanOrEqual(manual ? 1 : 2);
     const original = writes[0];
+    if (!manual) {
+      await expect(page.getByRole('alert')).toContainText('offline');
+      await page.getByRole('button', { name: 'QR prüfen', exact: true }).click();
+      await expect.poll(() => failed).toBe(4);
+      expect(writes.every((write) => write.key === original.key)).toBe(true);
+      // Simulate an order left by the previous app version in real IndexedDB.
+      await page.evaluate(async ({ key, body }) => {
+        await new Promise<void>((resolve, reject) => {
+          const opening = indexedDB.open('ambulanzsystem-patient-writes', 1);
+          opening.onsuccess = () => {
+            const db = opening.result;
+            const tx = db.transaction('orders', 'readwrite');
+            tx.objectStore('orders').put({
+              id: JSON.stringify(['qr-intake', body.qr_code, key]),
+              kind: 'qr-intake',
+              target: body.qr_code,
+              writeId: key,
+              body,
+              owner: 'user:tester',
+            });
+            tx.oncomplete = () => {
+              db.close();
+              resolve();
+            };
+            tx.onerror = () => reject(tx.error);
+          };
+          opening.onerror = () => reject(opening.error);
+        });
+      }, original);
+      recover = true;
+      const sent = writes.length;
+      await page.reload();
+      await expect
+        .poll(async () => (await items(page, 'ambulanzsystem-patient-writes', 'orders')).length)
+        .toBe(0);
+      await context.setOffline(true);
+      await context.setOffline(false);
+      await page.waitForTimeout(500);
+      expect(writes).toHaveLength(sent);
+      return;
+    }
     await page.reload();
     recover = true;
     // Respect the queue's persisted backoff after the intentionally lost response.

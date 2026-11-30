@@ -10,6 +10,10 @@ export type PatientWriteKind =
   | 'team'
   | 'protocol-export'
   | 'respiration';
+export function allowsPatientWriteReplay(kind: PatientWriteKind): boolean {
+  return !['qr-intake', 'qr-reassign', 'protocol-export'].includes(kind);
+}
+
 export interface PatientWriteIntent {
   writeId: string;
   kind: PatientWriteKind;
@@ -35,6 +39,7 @@ export function patientWriteContents(body: unknown): string {
 @Injectable({ providedIn: 'root' })
 export class PatientWriteJournal {
   async put(intent: PatientWriteIntent): Promise<void> {
+    if (!allowsPatientWriteReplay(intent.kind)) return;
     await this.withStore('readwrite', async (store) => {
       const current = await request<PatientWriteIntent | undefined>(
         store.get(this.identity(intent)),
@@ -51,10 +56,16 @@ export class PatientWriteJournal {
     return JSON.stringify([intent.kind, intent.target, intent.writeId]);
   }
   async pending(owner: string): Promise<PatientWriteIntent[]> {
-    const all = await this.withStore('readonly', (store) =>
-      request<PatientWriteIntent[]>(store.getAll()),
+    const all = await this.withStore('readwrite', async (store) => {
+      const items = await request<PatientWriteIntent[]>(store.getAll());
+      // Retire excluded pre-update orders for all owners; preserve allowed orders.
+      for (const item of items)
+        if (!allowsPatientWriteReplay(item.kind)) await request(store.delete(this.identity(item)));
+      return items;
+    });
+    return all.filter(
+      (item) => allowsPatientWriteReplay(item.kind) && item.owner === owner && !item.blocked,
     );
-    return all.filter((item) => item.owner === owner && !item.blocked);
   }
   private async withStore<T>(
     mode: IDBTransactionMode,

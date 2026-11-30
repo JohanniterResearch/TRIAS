@@ -9,6 +9,7 @@ import {
   PatientWriteIntent,
   PatientWriteKind,
   patientWriteContents,
+  allowsPatientWriteReplay,
 } from '../sync/patient-write-journal';
 import type { components, paths } from './openapi-types';
 
@@ -116,7 +117,8 @@ export class ApiClient {
     if (!owner || !navigator.onLine) return;
     try {
       for (const intent of await this.patientJournal.pending(owner))
-        await this.runPatientWrite(intent, false).catch(() => undefined);
+        if (allowsPatientWriteReplay(intent.kind))
+          await this.runPatientWrite(intent, false).catch(() => undefined);
     } catch {
       /* Durable journal remains authoritative if storage/network is temporarily unavailable. */
     }
@@ -131,8 +133,9 @@ export class ApiClient {
         : Promise.reject(
             new ApiRequestError(409, { message: 'Vorgangskennung mit geändertem Auftragsinhalt.' }),
           );
+    const durable = allowsPatientWriteReplay(intent.kind);
     const work = (async () => {
-      if (persist) await this.patientJournal.put(intent);
+      if (persist && durable) await this.patientJournal.put(intent);
       if ((this.patientOwner() ?? 'anonymous') !== intent.owner)
         throw new Error('Sitzung hat gewechselt; Auftrag bleibt gespeichert.');
       for (let attempt = 0; ; attempt++) {
@@ -141,12 +144,13 @@ export class ApiClient {
             throw new Error('Sitzung hat gewechselt; Auftrag bleibt gespeichert.');
           const { data, error, response } = await this.sendPatientWrite(intent);
           if (!response.ok) throw new ApiRequestError(response.status, error);
-          await this.patientJournal.remove(intent);
+          if (durable) await this.patientJournal.remove(intent);
           this.syncStatus.markServerContact();
           return data;
         } catch (error) {
           if (isRetryableFailure(error) && attempt === 0) continue;
           if (
+            durable &&
             error instanceof ApiRequestError &&
             error.status < 500 &&
             error.status !== 401 &&

@@ -26,10 +26,10 @@ public class AuditService(AppDbContext db)
     // Null edit times mean unknown, never the audit/server receipt time.
     public void LogBodyPartWrite(ClaimsPrincipal actor, int bodyId, int patientId, string region,
         Guid? writeId, int storedValue, DateTime? storedTime, int requestedValue, DateTime? requestedTime,
-        bool rejected)
+        bool rejected, DateTime? effectiveTime = null)
     {
         var resultValue = rejected ? storedValue : requestedValue;
-        var resultTime = rejected || requestedTime is null ? storedTime : requestedTime;
+        var resultTime = rejected || requestedTime is null ? storedTime : effectiveTime ?? requestedTime;
         var decision = rejected ? "rejected_older_edit"
             : resultValue != storedValue ? "value_changed"
             : resultTime != storedTime ? "timestamp_only" : "unchanged";

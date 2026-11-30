@@ -1,3 +1,4 @@
+import { PatientWriteAction } from '../../shared/patient-write-action';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -69,6 +70,7 @@ export class PatientScanPage {
     name: [''],
   });
 
+  private readonly writeAction = new PatientWriteAction();
   private readonly api = inject(ApiClient);
   private readonly offlineQueue = inject(OfflineQueueService);
   private readonly geo = inject(GeolocationService);
@@ -80,11 +82,16 @@ export class PatientScanPage {
       return;
     }
 
+    if (this.busy()) return;
+    const body = { qr_code: qrCode.trim(), operationSceneId: scene.id };
+    const writeId = this.writeAction.key(body);
     this.run();
-    this.api.verifyPatientQrCode({ qr_code: qrCode.trim(), operationSceneId: scene.id }).subscribe({
+    this.api.verifyPatientQrCode(body, writeId).subscribe({
       next: async (result) => {
+        this.writeAction.complete();
         this.state.setPatient(result.patient);
         if (!(await this.captureLocation(result.patient.id))) return;
+        this.busy.set(false);
         this.router.navigateByUrl(`/patient/${result.patient.id}`);
       },
       error: (error: unknown) =>
@@ -103,6 +110,7 @@ export class PatientScanPage {
       return;
     }
 
+    this.writeAction.complete();
     this.run();
     try {
       // The existing durable queue owns the order before the very first HTTP attempt.

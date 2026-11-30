@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
-import { BehaviorSubject, of, Subject } from 'rxjs';
+import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 
 import { ApiClient } from '../../api/api-client';
 import { AuthStore } from '../../auth/auth.store';
@@ -10,6 +10,45 @@ import { ProtokollDraftStore } from '../services/protokoll-draft-store';
 import { AmbulanzprotokollPage } from './ambulanzprotokoll-page';
 
 describe('AmbulanzprotokollPage route reuse', () => {
+  it('passes the same export key on explicit retry and starts a new action after success', async () => {
+    const exportProtokollPage1 = vi
+      .fn()
+      .mockReturnValue(throwError(() => new TypeError('offline')));
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: ActivatedRoute,
+          useValue: { paramMap: new BehaviorSubject(convertToParamMap({ patientId: '1' })) },
+        },
+        { provide: Router, useValue: { navigateByUrl: vi.fn() } },
+        {
+          provide: ApiClient,
+          useValue: { getProtokollPage1: () => of(record('A')), exportProtokollPage1 },
+        },
+        {
+          provide: ProtokollDraftStore,
+          useValue: { get: () => Promise.resolve(null), put: vi.fn() },
+        },
+        { provide: OfflineQueueService, useValue: queue() },
+        { provide: ResponderStateStore, useValue: { patient: () => null, scene: () => null } },
+      ],
+    });
+    const page: any = TestBed.runInInjectionContext(() => new AmbulanzprotokollPage());
+    await tick();
+    page.downloadExport();
+    page.downloadExport();
+    expect(exportProtokollPage1.mock.calls[1][1]).toBe(exportProtokollPage1.mock.calls[0][1]);
+    expect(exportProtokollPage1.mock.calls[0][1]).toMatch(/^[0-9a-f-]{36}$/);
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:test');
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    exportProtokollPage1.mockReturnValue(of({}));
+    page.downloadExport();
+    page.downloadExport();
+    expect(exportProtokollPage1.mock.calls[3][1]).not.toBe(exportProtokollPage1.mock.calls[2][1]);
+    page.ngOnDestroy();
+  });
+
   it('resets and loads the new patient when only the route parameter changes', async () => {
     history.replaceState({}, '');
     const params = new BehaviorSubject(convertToParamMap({ patientId: '1' }));

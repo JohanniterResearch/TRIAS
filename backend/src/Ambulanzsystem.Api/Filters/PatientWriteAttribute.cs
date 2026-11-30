@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Ambulanzsystem.Api.Auth;
 using Ambulanzsystem.Api.Data;
 using Ambulanzsystem.Api.Domain;
@@ -88,7 +89,9 @@ public sealed class PatientWriteFilter(string scope, AppDbContext db, SceneNotif
                     if (scene is null) { context.Result = new NotFoundResult(); return; }
                     if (!await SceneAccess.CanAccessAsync(context.HttpContext.User, db, scene.Value)) { context.Result = new ForbidResult(); return; }
                 }
-                if (scope == "respiration" && receipt.Checksum == checksum && receipt.PatientId is int respirationPatient)
+                // Accept exact pre-update hashes too; do not rewrite immutable receipts.
+                var sameContents = receipt.Checksum == checksum || receipt.Checksum == Checksum(payload, includeNulls: true);
+                if (scope == "respiration" && sameContents && receipt.PatientId is int respirationPatient)
                 {
                     var original = JsonSerializer.Deserialize<PatientResponse>(receipt.ResultJson, jsonOptions.Value.JsonSerializerOptions)!;
                     var patient = await db.Patients.AsNoTracking().SingleAsync(p => p.Id == respirationPatient);
@@ -98,7 +101,7 @@ public sealed class PatientWriteFilter(string scope, AppDbContext db, SceneNotif
                     context.Result = new OkObjectResult(PatientResponse.From(patient) with { FieldResults = Ambulanzsystem.Api.Services.FieldWriteDecisions.PatientResults(decisions, patient) });
                     return;
                 }
-                context.Result = receipt.Checksum != checksum
+                context.Result = !sameContents
                     ? new ConflictObjectResult(new ErrorResponse("The order key was already used with different contents."))
                     : new ContentResult { StatusCode = 200, ContentType = "application/json", Content = receipt.ResultJson };
                 return;
@@ -133,10 +136,11 @@ public sealed class PatientWriteFilter(string scope, AppDbContext db, SceneNotif
     private Task<int> LockAsync(string value) => db.Database.ExecuteSqlInterpolatedAsync(
         $"SELECT pg_advisory_xact_lock({BinaryPrimitives.ReadInt64BigEndian(SHA256.HashData(Encoding.UTF8.GetBytes(value)))})");
 
-    private static string Checksum(object payload)
+    private static string Checksum(object payload, bool includeNulls = false)
     {
         using var buffer = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(buffer)) Write(writer, JsonSerializer.SerializeToElement(payload));
+        using (var writer = new Utf8JsonWriter(buffer)) Write(writer, JsonSerializer.SerializeToElement(payload, new JsonSerializerOptions
+        { DefaultIgnoreCondition = includeNulls ? JsonIgnoreCondition.Never : JsonIgnoreCondition.WhenWritingNull }));
         return Convert.ToHexString(SHA256.HashData(buffer.ToArray()));
     }
 

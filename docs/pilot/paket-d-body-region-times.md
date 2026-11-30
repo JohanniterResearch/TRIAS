@@ -35,9 +35,10 @@ Die Koordinaten-Körperkarte im Ambulanzprotokoll und PLS bleiben separat.
   `writeId` erhielten in Schritt 2 keine nachträgliche UUID. Schritt 5 ergänzt diese vor dem
   nächsten Versand dauerhaft, weiterhin ohne einen Zeitstempel zu erfinden; siehe
   [Vorgangsabsicherung](paket-d-write-orders.md).
-- **Geräteuhren:** die übermittelte Bearbeitungszeit wird unverändert verglichen; keine
-  Begrenzung auf Serverzeit, keine Driftkorrektur und keine neue Prüfungsregel. Eine vorgehende
-  Uhr kann spätere reale Änderungen blockieren. Die tatsächliche zeitliche Reihenfolge lässt
+- **Geräteuhren:** zukünftige Bearbeitungszeiten werden wie bei `FieldMerge` für Vergleich und Speicherung
+  auf Serverzeit begrenzt. Prüfsumme und Audit-Anforderung behalten die originale Gerätezeit;
+  das Audit-Ergebnis enthält die begrenzte Zeit. Bereits gespeicherte zukünftige Regionszeiten
+  werden nicht rückwirkend korrigiert. Es gibt keine Driftkorrektur. Die tatsächliche zeitliche Reihenfolge lässt
   sich bei abweichenden Uhren nicht garantieren.
 - **Admin-Korrekturen:** der bestehende Admin-Endpunkt ersetzt weiterhin die komplette Karte
   ohne Prüfung oder Fortschreibung der Regionszeiten. Seine Priorität und Einbeziehung in
@@ -155,3 +156,92 @@ werden durch diese Ergänzung nicht verändert.
   verworfene Aufträge das gemeinsame Rollback von Audit, Entscheidung und Markierung.
   Die vorhandene Audit-API liefert die neuen Schnappschüsse unverändert zurück.
 - EF meldet keine ausstehenden Modelländerungen. Frontend und OpenAPI-Vertrag bleiben unverändert.
+
+## Review-Anpassungen: Vorgänge und Kompatibilität
+
+- Neue `PatientWriteFilter`-Prüfsummen serialisieren DTOs mit
+  `JsonIgnoreCondition.WhenWritingNull`. Ein zusätzliches optionales null-DTO-Feld ändert sie
+  nicht. HTTP-Request-Bodies (insbesondere Team/Admin), Roh-JSON-Nullwerte und Ergebnisbelege
+  werden nicht umgeschrieben. Änderungen an echten Werten bleiben prüfsummenrelevant.
+- Für bestehende Belege wird zusätzlich die exakte bisherige Serialisierung inklusive null
+  geprüft. Damit bleiben Wiederholungen mit unverändertem DTO-Schema kompatibel.
+  Wurde seit der alten Prüfsumme bereits ein optionales Feld hinzugefügt, lässt sich der alte
+  Hash aus dem heutigen DTO nicht allgemein rekonstruieren: solche Altbelege können weiterhin
+  409 liefern. Keine unsichere Freigabe, Neuausführung oder automatische Hashmigration.
+  Ein Rollback auf einen alten Server kann neue null-auslassende Belege ebenfalls als 409 behandeln.
+- Folge-PR: tatsächlich geänderte Admin-Regionen mit Serverzeit versehen; ältere Responder-
+  Aufträge anschließend als Konflikt melden. In diesem PR bleibt der Admin-Endpunkt unverändert.
+
+QR-Aufnahme, QR-Neuzuordnung und Protokollexport werden nicht mehr im PatientWriteJournal
+vorgemerkt oder bei App-Start, Online-Ereignis und Sitzungswechsel nachgesendet. Alte Einträge
+dieser Arten werden beim Lesen für alle Eigentümer entfernt; andere Aufträge bleiben erhalten.
+Die klinische Offline-Queue für Triage, Standort, Körperkarte, Protokoll und manuelle Aufnahme
+bleibt unverändert. Team- und Admin-Nachversand ist in diesem PR ausgespart.
+
+Die drei UI-Aufrufer reichen ihre writeId explizit weiter. Ein Fehler und anschließender
+Retry mit denselben Eingaben auf derselben Seite behalten die Kennung; Erfolg, geänderte
+Eingaben oder Abbruch starten eine neue Aktion. Manuelle Aufnahme verwirft die alte QR-Aktion.
+Sofortige Transportwiederholungen behalten Kennung und eingefrorenen Inhalt. Nach einem Reload
+steht die nicht gespeicherte Kennung nicht mehr zur Verfügung. Nach verlorener erfolgreicher
+Antwort kann dann keine aktionsbezogene Duplikatgarantie gegeben werden. Es wurde kein weiterer
+fachlich zwingender Offline-Nachversand für die ausgeschlossenen Wege festgestellt.
+
+### Bewertung der drei Einschränkungen
+
+- **Altbelege und DTO-Erweiterungen:** Neue null-auslassende Belege vertragen zusätzliche
+  optionale null-Felder. Der Legacy-Vergleich deckt alte Belege mit unverändertem Request-DTO
+  ab. Ein alter Hash mit bereits enthaltenen null-Feldern kann nach einer späteren
+  DTO-Erweiterung jedoch weder dem neuen Hash noch dem vollständigen Legacy-Hash entsprechen.
+  Das verletzt die Retry-Garantie für genau diese Altbelege. Im lokal verfügbaren Branch wurde
+  seit Einführung der Belege nur das Response-DTO um `FieldResults` erweitert; diese Änderung
+  betrifft den Request-Hash nicht. Bei anderen tatsächlich eingesetzten historischen
+  Request-Schemata wäre eine explizite, versionierte Legacy-Serialisierung nötig. Ein
+  automatischer neuer Auftrag mit neuer UUID wäre keine sichere Konfliktlösung.
+- **Bereits zukünftige Regionszeiten:** Der Fix schützt neue Zustellungen. Eine vorher
+  gespeicherte zukünftige Regionszeit verwirft weiterhin gültige datierte Änderungen bis
+  zu dieser Zeit als `older_edit`. Für solche Bestände ist das ursprüngliche Problem also
+  nicht behoben. Vor einem Rollout müssen betroffene Bestände geprüft und gegebenenfalls
+  anhand der ursprünglichen Server-/Audit-Zeiten kontrolliert korrigiert werden. Der Fix
+  setzt unbekannte historische Zeiten nicht pauschal zurück.
+- **Retry nach Reload oder Seitenwechsel:** Auf derselben Seite bleibt die UUID nach Fehler
+  stabil. Nach Verlassen/Reload wird ein erneuter Aufruf derzeit als neue Aktion behandelt.
+  War die erste Antwort verloren, kann ein Export einen zweiten Archiv-/Audit-Eintrag erzeugen;
+  eine erfolgreiche QR-Zuordnung kann beim erneuten Versuch 409 liefern, weil der Code schon
+  gebunden ist. Ein erneut gescannter gebundener QR verwendet normalerweise denselben Patienten,
+  kann aber Einsatzänderung und Audit erneut ausführen. Der automatische Nachversand bleibt
+  ausgeschlossen. Soll dieselbe Aktion nach Reload fortgesetzt werden können, muss ihre
+  Kennung mit unveränderlichem Inhalt, Eigentümer und Ziel separat gespeichert und nur nach
+  ausdrücklicher Benutzerwiederholung verwendet werden. Das wäre kein automatisches Replay;
+  Abbruch, Erfolg und eine neue Aktion müssten eindeutig unterschieden werden. Ohne diese
+  Ergänzung gilt die Review-Retry-Garantie nur innerhalb der geöffneten Seite.
+
+### Nachgeholte Backend-Validierung am 30. November 2026
+
+- Startweg laut README/Compose: bestehender Dienst `db`, PostgreSQL 16, Bindung
+  `127.0.0.1:5434`, vorhandenes Volume `trias_pgdata`. Gestartet mit
+  `docker compose start db`, ohne Neuerstellung oder Zurücksetzen. PostgreSQL führte seine
+  reguläre Wiederherstellung nach einem früheren unsauberen Stopp durch und wurde healthy.
+- Die bestehende Entwicklungsdatenbank wurde nur auf Schema-Metadaten geprüft: letzter
+  Migrationsstand `20260929082906_AddRefreshTokenRotatedAt`; weder `patient_write_receipts`
+  noch `bodies.region_timestamps_json` vorhanden. Dort sind die beiden beschriebenen
+  Altbestandsprobleme dieses PR daher nicht gespeichert. Andere Bestände wurden nicht bewertet.
+- Testverbindung explizit auf Port 5434 gesetzt. `TestDatabaseIsolation` erstellt weiterhin
+  pro Testprozess eine eigene Datenbank. Mit `TRIAS_TEST_KEEP_DATABASE=true` wird ihre
+  automatische Löschung beim Prozessende ausgelassen; das Standardverhalten bleibt erhalten.
+- Erster Lauf: alle 120 Tests aus `PatientWriteReceiptTests`, `BodyPartIdempotencyTests`,
+  `BodyPartsConcurrencyTests`, `AuditTests`, `TriageIdempotencyTests`,
+  `LocationIdempotencyTests` und `ProtokollIdempotencyTests` ausgeführt: 119 bestanden,
+  ein Fehler. Der Gleichstands-/Altauftrags-Test erwartete zusätzlich unveränderte Speicherung
+  einer Gerätezeit ein Jahr in der Zukunft. Diese durch den neuen Vertrag überholte Annahme
+  wurde durch einen vergangenen Gleichstandszeitpunkt ersetzt. Der eigene Zukunftszeit-Test
+  bestand einschließlich Audit, späterer gültiger Änderung und idempotentem Retry.
+- Wiederholung der betroffenen Körperkarten- und Nebenläufigkeitssuiten: alle 30 Tests
+  bestanden. Damit sind alle 120 ausgewählten Fälle durch erfolgreiche Ergebnisse abgedeckt;
+  die Wiederholung wird nicht als 30 zusätzliche unterschiedliche Tests gezählt.
+- Backend/Test-Build erfolgreich; bestehende EF-Relational-Versionswarnung MSB3277.
+  Ergebnisdateien: `backend/bin/review-validation/backend-review.trx` und
+  `backend/bin/review-validation/body-parts-review-retry.trx` (lokale Build-Artefakte).
+- Beide erzeugten Testdatenbanken wurden nach Prozessende nachweislich behalten:
+  `ambulanzsystem_test_15876_3a901fe6c0e64dfdad80033710d7a768` und
+  `ambulanzsystem_test_2156_24ea4899ee524a73933ba3d6c916693c`.
+  Keine Datenbank/Volumes gelöscht, keine Entwicklungsdatenbank migriert oder zurückgesetzt.

@@ -33,6 +33,31 @@ describe('PatientScanPage manual intake', () => {
     return { page: page as any, createProvisionalPatient };
   }
 
+  it('passes the same key on explicit QR retry and starts a new action after success or manual intake', async () => {
+    const { page } = setup(new TypeError('unused'));
+    const api = TestBed.inject(ApiClient) as any;
+    api.verifyPatientQrCode = vi.fn().mockReturnValue(throwError(() => new TypeError('offline')));
+    page.verifyQr('same');
+    page.verifyQr('same');
+    const key = api.verifyPatientQrCode.mock.calls[0][1];
+    expect(key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(api.verifyPatientQrCode.mock.calls[1][1]).toBe(key);
+    page.verifyQr('different');
+    expect(api.verifyPatientQrCode.mock.calls[2][1]).not.toBe(key);
+    await page.createManual();
+    page.verifyQr('different');
+    expect(api.verifyPatientQrCode.mock.calls[3][1]).not.toBe(
+      api.verifyPatientQrCode.mock.calls[2][1],
+    );
+    api.verifyPatientQrCode.mockReturnValue(of({ patient: { id: 7 } }));
+    page.verifyQr('different');
+    await vi.waitFor(() => expect(page.busy()).toBe(false));
+    page.verifyQr('different');
+    expect(api.verifyPatientQrCode.mock.calls[5][1]).not.toBe(
+      api.verifyPatientQrCode.mock.calls[4][1],
+    );
+  });
+
   it('queues the intake when the network fails although the device reports online', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
     const { page, createProvisionalPatient } = setup(new TypeError('Failed to fetch'));

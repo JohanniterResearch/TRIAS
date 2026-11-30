@@ -1,3 +1,4 @@
+import { PatientWriteAction } from '../../shared/patient-write-action';
 import {
   Component,
   computed,
@@ -752,6 +753,7 @@ export class AmbulanzprotokollPage implements OnDestroy {
   protected readonly saveState = signal('lokal bereit');
   protected readonly warnings = signal<string[]>([]);
 
+  private readonly writeAction = new PatientWriteAction();
   private readonly api = inject(ApiClient);
   private readonly drafts = inject(ProtokollDraftStore);
   private readonly offlineQueue = inject(OfflineQueueService);
@@ -793,6 +795,7 @@ export class AmbulanzprotokollPage implements OnDestroy {
     this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
       const patientId = Number(params.get('patientId') ?? this.responderState.patient()?.id ?? 0);
       if (!patientId || patientId === this.currentPatientId()) return;
+      this.writeAction.complete();
       this.currentWriteId = undefined;
       this.currentLegacyIdentity = undefined;
       this.editVersion++;
@@ -1056,20 +1059,23 @@ export class AmbulanzprotokollPage implements OnDestroy {
   }
 
   protected downloadExport(): void {
-    this.api.exportProtokollPage1(this.patientId()).subscribe({
-      next: (data) => {
-        const url = URL.createObjectURL(
-          new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
-        );
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `ambulanzprotokoll-${this.patientId()}.json`;
-        link.click();
-        URL.revokeObjectURL(url);
-      },
-      error: (error: unknown) =>
-        this.warnings.set([apiErrorMessage(error, 'JSON Export konnte nicht geladen werden.')]),
-    });
+    this.api
+      .exportProtokollPage1(this.patientId(), this.writeAction.key(this.patientId()))
+      .subscribe({
+        next: (data) => {
+          this.writeAction.complete();
+          const url = URL.createObjectURL(
+            new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+          );
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `ambulanzprotokoll-${this.patientId()}.json`;
+          link.click();
+          URL.revokeObjectURL(url);
+        },
+        error: (error: unknown) =>
+          this.warnings.set([apiErrorMessage(error, 'JSON Export konnte nicht geladen werden.')]),
+      });
   }
 
   protected print(): void {

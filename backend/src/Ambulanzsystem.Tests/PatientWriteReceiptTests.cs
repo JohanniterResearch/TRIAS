@@ -17,6 +17,44 @@ namespace Ambulanzsystem.Tests;
 
 public class PatientWriteReceiptTests
 {
+    private static string Checksum(object payload, bool includeNulls = false) =>
+        (string)typeof(Ambulanzsystem.Api.Filters.PatientWriteFilter)
+            .GetMethod("Checksum", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .Invoke(null, [payload, includeNulls])!;
+
+    [Fact]
+    public void Checksum_OptionalNullDoesNotChangeOrder_ButChangedContentsDo()
+    {
+        var original = new { Name = "same", Nested = new { Value = 1 } };
+        var extended = new { Name = "same", Nested = new { Value = 1, Optional = (string?)null }, Optional = (string?)null };
+        Assert.Equal(Checksum(original), Checksum(extended));
+        Assert.NotEqual(Checksum(original), Checksum(new { Name = "changed", Nested = new { Value = 1 } }));
+        Assert.NotEqual(Checksum(extended), Checksum(extended, includeNulls: true));
+    }
+
+    [Fact]
+    public async Task LegacyNullIncludingReceipt_CanBeRetried_AndStillRejectsChangedContents()
+    {
+        using var factory = new ReceiptFactory();
+        var client = await Login(factory);
+        var scene = await PostId(client, "/api/operation-scenes", new { name = "legacy checksum" });
+        var patient = await PostId(client, "/api/persons/manual", new { operationSceneId = scene });
+        var key = Guid.NewGuid();
+        var url = $"/api/persons/{patient}/respiration";
+        var request = new Ambulanzsystem.Api.Dtos.RespirationUpdateRequest(true, null);
+        (await Send(client, url, key.ToString(), request)).EnsureSuccessStatusCode();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var receipt = await db.PatientWriteReceipts.SingleAsync(r => r.WriteId == key);
+            receipt.Checksum = Checksum(request, includeNulls: true);
+            await db.SaveChangesAsync();
+        }
+        (await Send(client, url, key.ToString(), request)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await Send(client, url, key.ToString(), new { respiration = false })).StatusCode);
+    }
+
     [Fact]
     public async Task Replay_RechecksCurrentPatientSceneAccess()
     {

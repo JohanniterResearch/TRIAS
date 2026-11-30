@@ -25,6 +25,36 @@ public class BodyPartIdempotencyTests
     private const string Region = "kopf_vorne";
     private record IdResponse(int Id);
 
+    [Fact]
+    public async Task FutureClock_IsClamped_AndLaterDeviceEditApplies_WhileRetryKeepsDecision()
+    {
+        using var factory = new BodyPartFactory();
+        var (client, patientId) = await SetupAsync(factory);
+        var before = DateTime.UtcNow;
+        var future = before.AddDays(5);
+        var key = Guid.NewGuid().ToString();
+        (await SendAsync(client, patientId, key, true, future)).EnsureSuccessStatusCode();
+        var after = DateTime.UtcNow;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var body = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Bodies.SingleAsync(b => b.PatientId == patientId);
+            var stored = JsonSerializer.Deserialize<Dictionary<string, DateTime>>(body.RegionTimestampsJson)![Region];
+            Assert.InRange(stored, before, after);
+            var audit = await AuditForWriteAsync(factory, patientId, key);
+            using var json = JsonDocument.Parse(audit.AfterJson!);
+            Assert.Equal(future, json.RootElement.GetProperty("requested").GetProperty("clientUpdatedAt").GetDateTime());
+            Assert.Equal(stored, json.RootElement.GetProperty("clientUpdatedAt").GetDateTime());
+        }
+        var later = await SendAsync(client, patientId, Guid.NewGuid().ToString(), false, DateTime.UtcNow);
+        Assert.Equal("applied", (await later.Content.ReadFromJsonAsync<BodyPartsResponse>())!.WriteResult!.Outcome);
+        Assert.Equal(0, await MarkerAsync(client, patientId));
+        var snapshot = await SnapshotAsync(factory, patientId);
+        var retry = await SendAsync(client, patientId, key, true, future);
+        Assert.Equal("applied", (await retry.Content.ReadFromJsonAsync<BodyPartsResponse>())!.WriteResult!.Outcome);
+        Assert.Equal(snapshot, await SnapshotAsync(factory, patientId));
+        Assert.Equal(0, await MarkerAsync(client, patientId));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -140,16 +170,17 @@ public class BodyPartIdempotencyTests
     {
         using var factory = new BodyPartFactory();
         var (client, patientId) = await SetupAsync(factory);
-        var future = DateTime.UtcNow.AddYears(1);
-        (await SendAsync(client, patientId, Guid.NewGuid().ToString(), true, future)).EnsureSuccessStatusCode();
-        (await SendAsync(client, patientId, Guid.NewGuid().ToString(), false, future)).EnsureSuccessStatusCode();
+        // Use an unclamped time so this tests equal-time arrival order independently of clock policy.
+        var editTime = DateTime.UtcNow.AddDays(-1);
+        (await SendAsync(client, patientId, Guid.NewGuid().ToString(), true, editTime)).EnsureSuccessStatusCode();
+        (await SendAsync(client, patientId, Guid.NewGuid().ToString(), false, editTime)).EnsureSuccessStatusCode();
         Assert.Equal(0, await MarkerAsync(client, patientId));
         var before = await SnapshotAsync(factory, patientId);
         (await SendAsync(client, patientId, Guid.NewGuid().ToString(), true)).EnsureSuccessStatusCode();
         Assert.Equal(1, await MarkerAsync(client, patientId));
         Assert.Equal(before.Times, (await SnapshotAsync(factory, patientId)).Times);
         using var times = JsonDocument.Parse(before.Times);
-        Assert.Equal(future, times.RootElement.GetProperty(Region).GetDateTime());
+        Assert.Equal(editTime, times.RootElement.GetProperty(Region).GetDateTime());
     }
 
     private static async Task<(string Parts, string Times, DateTime UpdatedAt)> SnapshotAsync(BodyPartFactory factory, int patientId)
