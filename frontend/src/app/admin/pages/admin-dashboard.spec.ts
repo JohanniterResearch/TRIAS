@@ -218,6 +218,24 @@ describe('AdminDashboard management search', () => {
 });
 
 describe('AdminDashboard detailed patient display', () => {
+  it('sends only recorded canonical entries and retains legacy entries in the displayed response', () => {
+    const bodyParts = { kopf_vorne: 0, bauch_vorne: 1, gesaess_hinten: 0 };
+    const updateAdminPatientBodyParts = vi.fn().mockReturnValue(of({ bodyParts }));
+    TestBed.configureTestingModule({
+      providers: [{ provide: ApiClient, useValue: { updateAdminPatientBodyParts } }],
+    });
+    const dashboard = TestBed.runInInjectionContext(() => new AdminDashboard());
+    dashboard['managedPatient'].set({ editReference: 'opaque' } as never);
+    dashboard['managedPatientDetails'].set({ bodyParts } as never);
+    dashboard['setManagedBodyPart']('hand_links_vorne', true);
+    dashboard['saveManagedBodyParts']();
+    expect(updateAdminPatientBodyParts).toHaveBeenCalledWith('opaque', {
+      bodyParts: { kopf_vorne: 0, hand_links_vorne: 1 },
+    });
+    expect(dashboard['managedPatientDetails']()?.bodyParts).toEqual(bodyParts);
+    expect(bodyParts).not.toHaveProperty('mund');
+  });
+
   it('allows detailed corrections without a reason', () => {
     const updateAdminPatientBodyParts = vi.fn().mockReturnValue(of({}));
     TestBed.configureTestingModule({

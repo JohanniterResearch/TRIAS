@@ -21,8 +21,7 @@ public static class BodyRegions
         var path = Path.Combine(AppContext.BaseDirectory, "Contract", "body-regions.json");
         using var stream = File.OpenRead(path);
         using var doc = JsonDocument.Parse(stream);
-        var front = doc.RootElement.GetProperty("front").EnumerateArray().Select(x => x.GetString()!);
-        var back = doc.RootElement.GetProperty("back").EnumerateArray().Select(x => x.GetString()!);
-        return front.Concat(back).ToList();
+        return doc.RootElement.GetProperty("regions").EnumerateArray()
+            .Select(x => x.GetProperty("id").GetString()!).ToList();
     }
 }

@@ -365,6 +365,7 @@ label.check-row {
 }
 
 .body-map-columns section {
+  align-content: start;
   display: grid;
   gap: 0.25rem;
 }

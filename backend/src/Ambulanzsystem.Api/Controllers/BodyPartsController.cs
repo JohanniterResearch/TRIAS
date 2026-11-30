@@ -33,11 +33,6 @@ public class BodyPartsController(AppDbContext db, AuditService audit, SceneNotif
     [HttpPut]
     public async Task<IActionResult> Toggle(ToggleBodyPartRequest request)
     {
-        if (!BodyRegions.AllKeys.Contains(request.BodyPartId))
-        {
-            return BadRequest(new ErrorResponse("Unknown bodyPartId."));
-        }
-
         Guid? writeId = null;
         if (Request.Headers.TryGetValue("Idempotency-Key", out var key))
         {
@@ -46,6 +41,9 @@ public class BodyPartsController(AppDbContext db, AuditService audit, SceneNotif
                 return BadRequest(new ErrorResponse("Idempotency-Key must be a non-empty UUID in hyphenated format."));
             writeId = parsed;
         }
+
+        var canonical = BodyRegions.AllKeys.Contains(request.BodyPartId);
+        if (!canonical && writeId is null) return UnknownRegion();
 
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         var body = await RowLocks.BodyAsync(db, request.Idpatient);
@@ -64,6 +62,8 @@ public class BodyPartsController(AppDbContext db, AuditService audit, SceneNotif
                     return Conflict(new ErrorResponse("Idempotency-Key was already used for a different body-part order."));
                 return Ok(new BodyPartsResponse(request.Idpatient, parts, body.UpdatedAt));
             }
+            // Legacy retries are checked verbatim before catalog validation; never rewrite hashes.
+            if (!canonical) return UnknownRegion();
             // Committed with the marker and audit; the body lock serializes parallel replays.
             db.BodyPartProcessedWrites.Add(new BodyPartProcessedWrite
             {
@@ -85,4 +85,7 @@ public class BodyPartsController(AppDbContext db, AuditService audit, SceneNotif
 
         return Ok(new BodyPartsResponse(request.Idpatient, parts, body.UpdatedAt));
     }
+
+    private BadRequestObjectResult UnknownRegion() => BadRequest(new ErrorResponse(
+        "Unknown bodyPartId. Alte Körperregion: keine automatische Zuordnung freigegeben. Auftrag unverändert erhalten und manuell klären."));
 }
