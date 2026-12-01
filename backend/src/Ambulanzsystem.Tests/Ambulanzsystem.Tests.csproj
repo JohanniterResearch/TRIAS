@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Ambulanzsystem.Api\Ambulanzsystem.Api.csproj" />
+    <ProjectReference Include="..\..\tools\DemoBodyRegions\DemoBodyRegions.csproj" />
   </ItemGroup>
 
 </Project>

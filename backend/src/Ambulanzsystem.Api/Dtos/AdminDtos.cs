@@ -12,6 +12,7 @@ public record AdminProtocolResponse(string Status, JsonElement FormState, DateTi
 public record AdminPatientDetails(
     AdminPatientResponse Patient, Dictionary<string, int> BodyParts, AdminProtocolResponse Protocol,
     bool QrCodeBound, List<AdminPatientAuditEntry> AuditEntries);
+// Sparse canonical update; omitted and legacy entries are retained by the controller.
 public record AdminBodyPartsUpdate(Dictionary<string, int> BodyParts, string CorrectionReason);
 public record AvailablePatientQrCode(string Reference, string Label, DateTime CreatedAt);
 public record AvailablePatientQrCodePage(int Total, List<AvailablePatientQrCode> Items);

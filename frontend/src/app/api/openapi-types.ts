@@ -828,13 +828,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Full region-toggle body state for a patient (all canonical keys always present). Policy TriageWrite.
-         * @description Returns the complete canonical body-region marker state for the requested patient.
+         * Stored region-toggle body state, preserving historical entries. Policy TriageWrite.
+         * @description Returns stored body-region markers without mapping or filling historical data. New cards have all 59 canonical keys.
          */
         get: operations["getBodyParts"];
         /**
          * Toggle one region's marker. bodyPartId validated against the canonical key list. Publishes realtime update. Policy TriageWrite.
-         * @description Sets one validated body-region marker and returns the patient's complete updated marker state. With Idempotency-Key, a repeated order for the same patient returns the current marker state without another write, audit or notification. Reusing the key with a different order returns 409. Without the header, existing behavior is retained.
+         * @description Sets one validated body-region marker and returns the patient's stored marker state, preserving all other entries. Exact previously processed legacy orders are recognized before rejecting retired keys; new orders for retired keys return 400 without effects. With Idempotency-Key, a repeated order for the same patient returns the current marker state without another write, audit or notification. Reusing the key with a different order returns 409. Without the header, existing behavior is retained.
          */
         put: operations["updateBodyPart"];
         post?: never;
@@ -1017,9 +1017,10 @@ export interface components {
             qrCodeBound: boolean;
             auditEntries: components["schemas"]["AdminPatientAuditEntry"][];
         };
+        /** @description Sparse merge of canonical regions. Omitted entries and legacy data are preserved; unknown input keys are rejected. */
         AdminBodyPartsUpdate: {
             bodyParts: {
-                [key: string]: number;
+                [key: string]: 0 | 1;
             };
             correctionReason?: string;
         };
@@ -1148,9 +1149,10 @@ export interface components {
             before: string | null;
             after: string | null;
         };
+        BodyRegionKey: components["schemas"]["body-region-key.schema"];
         BodyParts: {
             idpatient: number;
-            /** @description One entry per key in contract/body-regions.json; 0 = unmarked, non-zero = marked. */
+            /** @description New cards contain the 59 keys in contract/body-regions.json. Historical cards may be sparse and retain unknown legacy keys verbatim. Missing keys mean not recorded; 0 = unmarked, non-zero = marked. A zero value is not a confirmed negative finding. */
             bodyParts: {
                 [key: string]: number;
             };
@@ -1344,6 +1346,11 @@ export interface components {
             /** @description PNG data URL from the signature pad. Present because the paper form has it; never required (FR-DOC-13). */
             entlass_san_na?: string | null;
         };
+        /**
+         * @description Generated from body-regions.json. PLS region keys for new writes. Legacy keys remain readable but are not mapped.
+         * @enum {string}
+         */
+        "body-region-key.schema": "hals_vorne" | "brust_links" | "brust_rechts" | "leiste_links_vorne" | "leiste_rechts_vorne" | "oberschenkel_rechts_vorne" | "unterschenkel_links_vorne" | "oberschenkel_links_vorne" | "unterschenkel_rechts_vorne" | "oberarm_links_vorne" | "oberarm_rechts_vorne" | "unterarm_links_vorne" | "unterarm_rechts_vorne" | "genital_vorne" | "kopf_vorne" | "schulter_links_vorne" | "schulter_rechts_vorne" | "huefte_links_vorne" | "huefte_rechts_vorne" | "knie_links_vorne" | "knie_rechts_vorne" | "ellbogen_rechts_vorne" | "ellbogen_links_vorne" | "fuss_rechts_vorne" | "fuss_links_vorne" | "auge_rechts" | "auge_links" | "mund" | "hand_links_vorne" | "hand_rechts_vorne" | "kopf_hinten" | "hals_hinten" | "ruecken_rechts" | "oberschenkel_rechts_hinten" | "unterschenkel_links_hinten" | "oberschenkel_links_hinten" | "unterschenkel_rechts_hinten" | "oberarm_links_hinten" | "oberarm_rechts_hinten" | "unterarm_links_hinten" | "unterarm_rechts_hinten" | "becken_links_hinten" | "ruecken_links" | "becken_rechts_hinten" | "genital_hinten" | "huefte_rechts_hinten" | "huefte_links_hinten" | "knie_links_hinten" | "knie_rechts_hinten" | "ellbogen_rechts_hinten" | "ellbogen_links_hinten" | "fuss_rechts_hinten" | "fuss_links_hinten" | "hand_links_hinten" | "hand_rechts_hinten" | "schulter_rechts_hinten" | "schulter_links_hinten" | "brustwirbel" | "lendenwirbel";
     };
     responses: {
         /** @description Missing, invalid, expired, or live-revoked credentials. Revocation returns 401 immediately and blocks new actions and reads (FR-AUTH-09). */
@@ -2860,7 +2867,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Region-state map, one entry per key in contract/body-regions.json. */
+            /** @description Stored region-state map, including legacy entries and absent (not recorded) regions. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2887,8 +2894,7 @@ export interface operations {
             content: {
                 "application/json": {
                     idpatient: number;
-                    /** @description One key from contract/body-regions.json. */
-                    bodyPartId: string;
+                    bodyPartId: components["schemas"]["body-region-key.schema"];
                     isClicked: boolean;
                 };
             };

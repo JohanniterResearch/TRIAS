@@ -153,9 +153,13 @@ public class AdminManagementController(AppDbContext db, RefreshTokenService refr
         var body = await RowLocks.BodyAsync(db, id.Value);
         if (body is null) return NotFound();
         var before = JsonSerializer.Deserialize<Dictionary<string, int>>(body.BodyPartsJson)!;
-        foreach (var key in BodyRegions.AllKeys) if (!request.BodyParts.ContainsKey(key)) return BadRequest(new ErrorResponse("bodyParts must contain every canonical key."));
-        body.BodyPartsJson = JsonSerializer.Serialize(request.BodyParts);
-        audit.LogFieldsWrite(User, "body", body.Id, id.Value, before.Where(x => request.BodyParts[x.Key] != x.Value).ToDictionary(x => x.Key, x => ((object?)x.Value, (object?)request.BodyParts[x.Key])), request.CorrectionReason);
+        // Sparse canonical updates preserve legacy entries and absent (not recorded) regions.
+        var merged = new Dictionary<string, int>(before);
+        foreach (var (key, value) in request.BodyParts) merged[key] = value;
+        body.BodyPartsJson = JsonSerializer.Serialize(merged);
+        audit.LogFieldsWrite(User, "body", body.Id, id.Value, request.BodyParts
+            .Where(x => !before.TryGetValue(x.Key, out var value) || value != x.Value)
+            .ToDictionary(x => x.Key, x => (before.TryGetValue(x.Key, out var old) ? (object?)old : null, (object?)x.Value)), request.CorrectionReason);
         await db.SaveChangesAsync();
         return Ok((await DetailsFor(id.Value))!);
     }

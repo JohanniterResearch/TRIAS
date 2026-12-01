@@ -5,8 +5,9 @@
   "scripts": {
     "mock": "prism mock openapi.yaml --port 4010",
     "lint": "spectral lint openapi.yaml",
-    "generate": "openapi-typescript openapi.yaml -o ../frontend/src/app/api/openapi-types.ts",
-    "check:generated": "openapi-typescript openapi.yaml -o ../frontend/src/app/api/openapi-types.ts --check"
+    "generate": "node scripts/body-regions.mjs --write && openapi-typescript openapi.yaml -o ../frontend/src/app/api/openapi-types.ts",
+    "check:generated": "node scripts/body-regions.mjs && openapi-typescript openapi.yaml -o ../frontend/src/app/api/openapi-types.ts --check",
+    "check:body-regions": "node scripts/body-regions.mjs"
   },
   "devDependencies": {
     "@stoplight/prism-cli": "^5.16.0",

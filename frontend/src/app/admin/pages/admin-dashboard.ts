@@ -4,7 +4,8 @@ import { RouterLink } from '@angular/router';
 import QRCode from 'qrcode';
 import type { Observable } from 'rxjs';
 
-import bodyRegions from '../../../../../contract/body-regions.json';
+import { BodyRegionMap } from '../../shared/body-region-map';
+import { bodyRegionLabel, canonicalBodyParts } from '../../shared/body-regions';
 import { apiErrorMessage, ApiClient } from '../../api/api-client';
 import type { components } from '../../api/openapi-types';
 import { MyAccess } from '../../auth/components/my-access';
@@ -22,7 +23,15 @@ type AdminPatientDetails = components['schemas']['AdminPatientDetails'];
 
 @Component({
   selector: 'app-admin-dashboard',
-  imports: [MyAccess, PreviewModal, QrCodeImage, QrPreviewModal, ReactiveFormsModule, RouterLink],
+  imports: [
+    BodyRegionMap,
+    MyAccess,
+    PreviewModal,
+    QrCodeImage,
+    QrPreviewModal,
+    ReactiveFormsModule,
+    RouterLink,
+  ],
   template: `
     <section class="admin-page">
       <app-my-access />
@@ -519,16 +528,12 @@ type AdminPatientDetails = components['schemas']['AdminPatientDetails'];
                   <div class="body-map-columns">
                     @for (side of bodySides; track side.key) {
                       <section>
-                        <h4>{{ side.label }}</h4>
-                        @for (part of bodyRegions[side.key]; track part) {
-                          <label class="check-row"
-                            ><input
-                              type="checkbox"
-                              [checked]="details.bodyParts[part] === 1"
-                              (change)="setManagedBodyPart(part, $any($event.target).checked)"
-                            />{{ bodyPartLabel(part) }}</label
-                          >
-                        }
+                        <app-body-region-map
+                          [parts]="details.bodyParts"
+                          [view]="side.key"
+                          [showLegacy]="side.key === 'front'"
+                          (selected)="setManagedBodyPart($event, !details.bodyParts[$event])"
+                        />
                       </section>
                     }
                   </div>
@@ -662,7 +667,6 @@ export class AdminDashboard {
     { key: 'front', label: 'Körper vorne' },
     { key: 'back', label: 'Körper hinten' },
   ] as const;
-  protected readonly bodyRegions = bodyRegions;
   protected readonly availablePatientQrCodes = signal<
     components['schemas']['AvailablePatientQrCode'][]
   >([]);
@@ -1089,7 +1093,7 @@ export class AdminDashboard {
   }
 
   protected bodyPartLabel(key: string): string {
-    return key.replaceAll('_', ' ');
+    return bodyRegionLabel(key);
   }
 
   protected setManagedBodyPart(key: string, selected: boolean): void {
@@ -1107,7 +1111,7 @@ export class AdminDashboard {
     const correctionReason = this.managedBodyPartsForm.controls.correctionReason.value;
     this.call(
       this.api.updateAdminPatientBodyParts(patient.editReference, {
-        bodyParts: details.bodyParts,
+        bodyParts: canonicalBodyParts(details.bodyParts),
         ...(correctionReason ? { correctionReason } : {}),
       }),
       'Körperkarte konnte nicht korrigiert werden.',
