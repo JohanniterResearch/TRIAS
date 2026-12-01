@@ -20,8 +20,7 @@ import { ResponderStateStore } from '../services/responder-state';
   template: `
     <section class="responder-page">
       <app-my-access />
-      <p class="eyebrow">Körperkarte</p>
-      <h1>{{ view() === 'front' ? 'Vorne' : 'Hinten' }}</h1>
+      <h1>Körperkarte</h1>
 
       @if (!state.patient()) {
         <p class="form-error" role="alert" aria-live="assertive">Kein Patient ausgewählt.</p>

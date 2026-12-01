@@ -39,6 +39,14 @@ describe('PLS region map', () => {
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
     const selected = vi.fn();
+    expect(root.querySelector('figcaption')?.textContent).toContain('Vorderansicht');
+    expect(root.querySelector('figcaption')?.textContent).toContain(
+      'Seitenangaben aus Sicht der Person',
+    );
+    expect(
+      [...root.querySelectorAll('.region-sides span')].map((s) => s.textContent?.trim()),
+    ).toEqual(['Rechts', 'Links']);
+    expect(root.querySelector('svg .region-sides')).toBeNull();
     fixture.componentInstance.selected.subscribe(selected);
     const left = root.querySelector('[data-region="hand_links_vorne"]')!;
     const right = root.querySelector('[data-region="hand_rechts_vorne"]')!;
@@ -56,6 +64,10 @@ describe('PLS region map', () => {
     ]);
     fixture.componentRef.setInput('view', 'back');
     fixture.detectChanges();
+    expect(root.querySelector('figcaption')?.textContent).toContain('Rückansicht');
+    expect(
+      [...root.querySelectorAll('.region-sides span')].map((s) => s.textContent?.trim()),
+    ).toEqual(['Links', 'Rechts']);
     expect(root.querySelectorAll('svg g')).toHaveLength(29);
     expect(
       Number(root.querySelector('[data-region="hand_links_hinten"] ellipse')?.getAttribute('cx')),

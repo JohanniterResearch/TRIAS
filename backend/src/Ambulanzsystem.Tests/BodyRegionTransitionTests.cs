@@ -62,6 +62,27 @@ public class BodyRegionTransitionTests(WebApplicationFactory<Program> factory) :
     }
 
     [Fact]
+    public async Task RegularCard_ResponderAndAdminSaveReload_KeepExactly59CanonicalKeys()
+    {
+        var (client, id) = await Setup();
+        var initial = (await client.GetFromJsonAsync<BodyPartsResponse>($"/api/body-parts?idpatient={id}"))!.BodyParts;
+        Assert.Equal(59, initial.Count);
+        (await client.PutAsJsonAsync("/api/body-parts", new ToggleBodyPartRequest(id, "hand_links_vorne", true))).EnsureSuccessStatusCode();
+        var afterResponder = (await client.GetFromJsonAsync<BodyPartsResponse>($"/api/body-parts?idpatient={id}"))!.BodyParts;
+        Assert.Equal(1, afterResponder["hand_links_vorne"]);
+        var search = await client.GetFromJsonAsync<JsonElement>($"/api/admin/patients?search={id}");
+        var reference = Uri.EscapeDataString(search.GetProperty("items")[0].GetProperty("editReference").GetString()!);
+        (await client.PutAsJsonAsync($"/api/admin/patients/{reference}/body-parts",
+            new AdminBodyPartsUpdate(new() { ["ruecken_rechts"] = 1 }, "Synthetischer Testzustand"))).EnsureSuccessStatusCode();
+        var details = await client.GetFromJsonAsync<JsonElement>($"/api/admin/patients/{reference}/details");
+        var afterAdmin = details.GetProperty("bodyParts").Deserialize<Dictionary<string, int>>()!;
+        Assert.Equal(59, afterAdmin.Count);
+        Assert.Equal(BodyRegions.AllKeys.Order(), afterAdmin.Keys.Order());
+        Assert.Equal(1, afterAdmin["hand_links_vorne"]);
+        Assert.Equal(1, afterAdmin["ruecken_rechts"]);
+    }
+
+    [Fact]
     public async Task ProcessedLegacyRetry_IsRecognizedVerbatim_ButNewLegacyOrdersAreBlocked()
     {
         var (client, id) = await Setup();

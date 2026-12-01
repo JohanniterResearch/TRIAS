@@ -10,59 +10,71 @@ import {
 @Component({
   selector: 'app-body-region-map',
   template: `
+    <figure class="region-figure">
+      <figcaption>
+        <strong class="view-title">{{
+          view() === 'front' ? 'Vorderansicht' : 'Rückansicht'
+        }}</strong>
+        <span>Seitenangaben aus Sicht der Person</span>
+      </figcaption>
+      <div class="region-sides" aria-label="Körperseiten im Bild">
+        <span>{{ view() === 'front' ? 'Rechts' : 'Links' }}</span>
+        <span>{{ view() === 'front' ? 'Links' : 'Rechts' }}</span>
+      </div>
+      <svg
+        class="region-svg"
+        [attr.viewBox]="viewBoxes[view()]"
+        role="group"
+        [attr.aria-label]="view() === 'front' ? 'Körper Vorderseite' : 'Körper Rückseite'"
+      >
+        @for (region of regions(); track region.id) {
+          <g
+            role="button"
+            tabindex="0"
+            [attr.data-region]="region.id"
+            [attr.aria-label]="
+              region.label +
+              (view() === 'front' ? ' vorne' : ' hinten') +
+              (!recorded(region.id) ? ', nicht erfasst' : '')
+            "
+            [attr.aria-pressed]="marked(region.id)"
+            [class.marked]="marked(region.id)"
+            [class.unrecorded]="!recorded(region.id)"
+            (click)="selected.emit(region.id)"
+            (keydown.enter)="selected.emit(region.id)"
+            (keydown.space)="$event.preventDefault(); selected.emit(region.id)"
+          >
+            <title>{{ region.label }}</title>
+            @switch (region.svg.element) {
+              @case ('ellipse') {
+                <ellipse
+                  [attr.cx]="region.svg.attributes['cx']"
+                  [attr.cy]="region.svg.attributes['cy']"
+                  [attr.rx]="region.svg.attributes['rx']"
+                  [attr.ry]="region.svg.attributes['ry']"
+                />
+              }
+              @case ('rect') {
+                <rect
+                  [attr.x]="region.svg.attributes['x']"
+                  [attr.y]="region.svg.attributes['y']"
+                  [attr.width]="region.svg.attributes['width']"
+                  [attr.height]="region.svg.attributes['height']"
+                  [attr.transform]="region.svg.attributes['transform']"
+                />
+              }
+              @case ('path') {
+                <path [attr.d]="region.svg.attributes['d']" />
+              }
+            }
+          </g>
+        }
+      </svg>
+    </figure>
     <p>
-      Links/rechts bezeichnet die Körperseite der Person. Grau: nicht markiert; gestrichelt: nicht
-      erfasst. Eine fehlende Markierung ist kein bestätigter Negativbefund.
+      Grau: nicht markiert; gestrichelt: nicht erfasst. Eine fehlende Markierung ist kein
+      bestätigter Negativbefund.
     </p>
-    <svg
-      class="region-svg"
-      [attr.viewBox]="viewBoxes[view()]"
-      role="group"
-      [attr.aria-label]="view() === 'front' ? 'Körper Vorderseite' : 'Körper Rückseite'"
-    >
-      @for (region of regions(); track region.id) {
-        <g
-          role="button"
-          tabindex="0"
-          [attr.data-region]="region.id"
-          [attr.aria-label]="
-            region.label +
-            (view() === 'front' ? ' vorne' : ' hinten') +
-            (!recorded(region.id) ? ', nicht erfasst' : '')
-          "
-          [attr.aria-pressed]="marked(region.id)"
-          [class.marked]="marked(region.id)"
-          [class.unrecorded]="!recorded(region.id)"
-          (click)="selected.emit(region.id)"
-          (keydown.enter)="selected.emit(region.id)"
-          (keydown.space)="$event.preventDefault(); selected.emit(region.id)"
-        >
-          <title>{{ region.label }}</title>
-          @switch (region.svg.element) {
-            @case ('ellipse') {
-              <ellipse
-                [attr.cx]="region.svg.attributes['cx']"
-                [attr.cy]="region.svg.attributes['cy']"
-                [attr.rx]="region.svg.attributes['rx']"
-                [attr.ry]="region.svg.attributes['ry']"
-              />
-            }
-            @case ('rect') {
-              <rect
-                [attr.x]="region.svg.attributes['x']"
-                [attr.y]="region.svg.attributes['y']"
-                [attr.width]="region.svg.attributes['width']"
-                [attr.height]="region.svg.attributes['height']"
-                [attr.transform]="region.svg.attributes['transform']"
-              />
-            }
-            @case ('path') {
-              <path [attr.d]="region.svg.attributes['d']" />
-            }
-          }
-        </g>
-      }
-    </svg>
     <details>
       <summary>Regionen als Liste bedienen</summary>
       @for (region of regions(); track region.id) {
@@ -101,6 +113,26 @@ import {
     :host {
       display: block;
       min-width: 0;
+    }
+    .region-figure {
+      width: min(100%, 25rem);
+      margin: 0 auto 1rem;
+    }
+    figcaption {
+      text-align: center;
+    }
+    .view-title {
+      display: block;
+      margin-bottom: 0.25rem;
+      font-size: 1.25rem;
+    }
+    .region-sides {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.5rem;
+      font-size: 1.125rem;
+      font-weight: 700;
     }
     .region-svg {
       display: block;

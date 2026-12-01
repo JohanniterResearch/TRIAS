@@ -528,7 +528,6 @@ type AdminPatientDetails = components['schemas']['AdminPatientDetails'];
                   <div class="body-map-columns">
                     @for (side of bodySides; track side.key) {
                       <section>
-                        <h4>{{ side.label }}</h4>
                         <app-body-region-map
                           [parts]="details.bodyParts"
                           [view]="side.key"
