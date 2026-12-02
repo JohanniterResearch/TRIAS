@@ -19,18 +19,6 @@ describe('AmbulanzprotokollPage route reuse', () => {
         {
           provide: ActivatedRoute,
           useValue: { paramMap: new BehaviorSubject(convertToParamMap({ patientId: '1' })) },
-          provide: AuthStore, 
-          useValue: { activeSession: () => null } },
-  it('restores the signature when its canvas is recreated', async () => {
-    history.replaceState({}, '');
-    TestBed.configureTestingModule({
-      imports: [AmbulanzprotokollPage],
-      providers: [
-        {
-          provide: ActivatedRoute,
-          useValue: {
-            paramMap: new BehaviorSubject(convertToParamMap({ patientId: '1' })),
-          },
         },
         { provide: Router, useValue: { navigateByUrl: vi.fn() } },
         {
@@ -59,6 +47,22 @@ describe('AmbulanzprotokollPage route reuse', () => {
     page.downloadExport();
     expect(exportProtokollPage1.mock.calls[3][1]).not.toBe(exportProtokollPage1.mock.calls[2][1]);
     page.ngOnDestroy();
+  });
+
+  it('restores the signature when its canvas is recreated', async () => {
+    history.replaceState({}, '');
+    TestBed.configureTestingModule({
+      imports: [AmbulanzprotokollPage],
+      providers: [
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            paramMap: new BehaviorSubject(convertToParamMap({ patientId: '1' })),
+          },
+        },
+        { provide: Router, useValue: { navigateByUrl: vi.fn() } },
+        {
+          provide: ApiClient,
           useValue: { getProtokollPage1: () => new Subject<any>() },
         },
         { provide: ProtokollDraftStore, useValue: { get: () => Promise.resolve(null) } },
