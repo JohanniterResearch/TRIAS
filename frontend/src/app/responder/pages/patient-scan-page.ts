@@ -1,8 +1,9 @@
+import { PatientWriteAction } from '../../shared/patient-write-action';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 
-import { apiErrorMessage, ApiClient, isRetryableFailure } from '../../api/api-client';
+import { apiErrorMessage, ApiClient } from '../../api/api-client';
 import { MyAccess } from '../../auth/components/my-access';
 import { normalizeScannedQrCode, QrScanner } from '../../shared/qr-scanner';
 import { OfflineQueueService } from '../../sync/offline-queue.service';
@@ -70,6 +71,7 @@ export class PatientScanPage {
     name: [''],
   });
 
+  private readonly writeAction = new PatientWriteAction();
   private readonly api = inject(ApiClient);
   private readonly offlineQueue = inject(OfflineQueueService);
   private readonly syncStatus = inject(SyncStatusService);
@@ -82,12 +84,16 @@ export class PatientScanPage {
       return;
     }
 
-    const normalized = normalizeScannedQrCode(qrCode);
+    if (this.busy()) return;
+    const body = { qr_code: normalizeScannedQrCode(qrCode), operationSceneId: scene.id };
+    const writeId = this.writeAction.key(body);
     this.run();
-    this.api.verifyPatientQrCode({ qr_code: normalized, operationSceneId: scene.id }).subscribe({
+    this.api.verifyPatientQrCode(body, writeId).subscribe({
       next: async (result) => {
+        this.writeAction.complete();
         this.state.setPatient(result.patient);
-        await this.captureLocation(result.patient.id);
+        if (!(await this.captureLocation(result.patient.id))) return;
+        this.busy.set(false);
         this.router.navigateByUrl(`/patient/${result.patient.id}`);
       },
       error: (error: unknown) =>
@@ -100,47 +106,49 @@ export class PatientScanPage {
     });
   }
 
-  protected createManual(): void {
+  protected async createManual(): Promise<void> {
     const scene = this.state.scene();
     if (!scene) {
       return;
     }
 
-    const clientGeneratedId = crypto.randomUUID();
-    if (!this.online()) {
-      void this.createManualOffline(clientGeneratedId);
-      return;
-    }
+    this.writeAction.complete();
     this.run();
-    this.api
-      .createManualPatient({
+    try {
+      // The existing durable queue owns the order before the very first HTTP attempt.
+      const patient = await this.offlineQueue.createProvisionalPatient({
         operationSceneId: scene.id,
         name: this.manualForm.controls.name.value || undefined,
-        clientGeneratedId,
-      })
-      .subscribe({
-        next: async (patient) => {
-          this.state.setPatient(patient);
-          await this.captureLocation(patient.id);
-          this.router.navigateByUrl(`/patient/${patient.id}`);
-        },
-        // "Online" Wi-Fi without uplink, or a proxy 5xx, must not lose the intake: queue it with the
-        // same clientGeneratedId, which the server treats idempotently if the request did arrive.
-        error: (error: unknown) =>
-          isRetryableFailure(error)
-            ? this.createManualOffline(clientGeneratedId)
-            : this.fail(apiErrorMessage(error, 'Patient konnte nicht angelegt werden.')),
+        clientGeneratedId: crypto.randomUUID(),
       });
+      this.state.setPatient(patient);
+      if (navigator.onLine) await this.offlineQueue.flush(true);
+      const blocked = this.offlineQueue
+        .blockedItems()
+        .find((item) => item.patientId === patient.id);
+      if (blocked) {
+        this.fail(blocked.lastError ?? 'Patientenaufnahme wurde abgelehnt.');
+        return;
+      }
+      const current = this.state.patient() ?? patient;
+      if (!(await this.captureLocation(current.id))) return;
+      this.busy.set(false);
+      this.router.navigateByUrl(`/patient/${current.id}`);
+    } catch (error) {
+      this.fail(
+        apiErrorMessage(error, 'Patientenaufnahme konnte nicht dauerhaft gespeichert werden.'),
+      );
+    }
   }
 
   protected online(): boolean {
     return this.syncStatus.online() && this.syncStatus.serverReachable();
   }
 
-  private async captureLocation(patientId: number): Promise<void> {
+  private async captureLocation(patientId: number): Promise<boolean> {
     const fix = await this.geo.currentPosition();
     if (!fix) {
-      return;
+      return true;
     }
 
     const body = {
@@ -150,36 +158,20 @@ export class PatientScanPage {
       accuracyMeters: fix.accuracyMeters,
       clientUpdatedAt: new Date().toISOString(),
     };
-    // The online attempt's writeId is reused so a request that did reach the server is not reapplied.
     const writeId = crypto.randomUUID();
-    const queue = () =>
-      this.offlineQueue.queueLocation(patientId, body, writeId).catch(() => undefined);
-    if (patientId < 0) {
-      await queue();
-      return;
+    try {
+      await this.offlineQueue.queueLocation(patientId, body, writeId);
+      // Start immediately, without holding up intake navigation on a network response.
+      void this.offlineQueue
+        .flush(true)
+        .catch(() =>
+          this.fail('Position konnte nicht dauerhaft gespeichert werden. Bitte erneut versuchen.'),
+        );
+      return true;
+    } catch {
+      this.fail('Position konnte nicht dauerhaft gespeichert werden. Bitte erneut versuchen.');
+      return false;
     }
-    this.api.updatePatientLocation(patientId, body, writeId).subscribe({
-      next: (patient) => this.state.setPatient(patient),
-      error: (error: unknown) => (isRetryableFailure(error) ? void queue() : undefined),
-    });
-  }
-
-  private async createManualOffline(clientGeneratedId = crypto.randomUUID()): Promise<void> {
-    const scene = this.state.scene();
-    if (!scene) {
-      return;
-    }
-
-    const patient = await this.offlineQueue.createProvisionalPatient({
-      operationSceneId: scene.id,
-      name: this.manualForm.controls.name.value || undefined,
-      clientGeneratedId,
-    });
-    this.state.setPatient(patient);
-    this.busy.set(false);
-    // GPS works without network; the fix is replayed once the patient exists on the server.
-    void this.captureLocation(patient.id).catch(() => undefined);
-    this.router.navigateByUrl(`/patient/${patient.id}`);
   }
 
   private run(): void {
