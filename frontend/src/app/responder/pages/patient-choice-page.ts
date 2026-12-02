@@ -5,7 +5,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { apiErrorMessage, ApiClient } from '../../api/api-client';
 import { MyAccess } from '../../auth/components/my-access';
-import { QrScanner } from '../../shared/qr-scanner';
+import { normalizeScannedQrCode, QrScanner } from '../../shared/qr-scanner';
 import { ResponderStateStore } from '../services/responder-state';
 
 @Component({
@@ -74,7 +74,7 @@ export class PatientChoicePage {
 
   protected reassignQr(qrCode = this.reassignForm.controls.qrCode.value): void {
     if (this.busy()) return;
-    const body = { qr_code: qrCode.trim() };
+    const body = { qr_code: normalizeScannedQrCode(qrCode) };
     const writeId = this.writeAction.key([this.patientId(), body]);
     this.busy.set(true);
     this.error.set('');

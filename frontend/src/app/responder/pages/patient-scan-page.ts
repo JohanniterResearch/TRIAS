@@ -5,7 +5,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { apiErrorMessage, ApiClient } from '../../api/api-client';
 import { MyAccess } from '../../auth/components/my-access';
-import { QrScanner } from '../../shared/qr-scanner';
+import { normalizeScannedQrCode, QrScanner } from '../../shared/qr-scanner';
 import { OfflineQueueService } from '../../sync/offline-queue.service';
 import { SyncStatusService } from '../../sync/sync-status.service';
 import { GeolocationService } from '../services/geolocation.service';
@@ -85,7 +85,7 @@ export class PatientScanPage {
     }
 
     if (this.busy()) return;
-    const body = { qr_code: qrCode.trim(), operationSceneId: scene.id };
+    const body = { qr_code: normalizeScannedQrCode(qrCode), operationSceneId: scene.id };
     const writeId = this.writeAction.key(body);
     this.run();
     this.api.verifyPatientQrCode(body, writeId).subscribe({
