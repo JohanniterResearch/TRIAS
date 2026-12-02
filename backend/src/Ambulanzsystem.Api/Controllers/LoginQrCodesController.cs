@@ -37,6 +37,7 @@ public class LoginQrCodesController(AppDbContext db, AuditService audit) : Contr
                 QrToken = QrTokenGenerator.Generate(),
                 EventSceneId = request.EventSceneId,
                 ExpiresInHours = request.ExpiresInHours ?? 12,
+                IsLeitstelle = request.IsLeitstelle ?? false,
             });
         }
 

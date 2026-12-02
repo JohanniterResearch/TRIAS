@@ -141,6 +141,18 @@ export function requireSession(
   };
 }
 
+// T-17: keeps ordinary QR sessions out of the Lagebild even via a typed or bookmarked URL.
+// Runs after requireSession, so an active session is already established here.
+export const requireSituationRoomAccess: CanActivateFn = () => {
+  const auth = inject(AuthStore);
+  const router = inject(Router);
+  if (auth.canViewSituationRoom()) return true;
+  const session = auth.activeSession();
+  return router.createUrlTree([
+    session ? homeRouteForToken(session.tokenType, session.requiresPasswordChange) : '/login',
+  ]);
+};
+
 export const guestOnly: CanActivateFn = (_route, state) => {
   const auth = inject(AuthStore);
   const router = inject(Router);

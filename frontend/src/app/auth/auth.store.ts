@@ -38,6 +38,14 @@ export class AuthStore {
   readonly requiresPasswordChange = computed(
     () => this.activeSession()?.requiresPasswordChange === true,
   );
+  // T-17: QR sessions may open the Lagebild only when their login code is marked "Leitstelle"
+  // (server-signed qr_leitstelle claim). Every other session type keeps its previous access; the
+  // server enforces the same rule (LagebildRead policy), this only hides and guards the UI.
+  readonly canViewSituationRoom = computed(() => {
+    const session = this.activeSession();
+    if (!session || session.tokenType !== 'qr') return true;
+    return this.jwtPayload(session.token)?.['qr_leitstelle'] === 'true';
+  });
 
   constructor() {
     // Refresh tokens are single-use and the server treats a spent one as theft, revoking every

@@ -409,6 +409,27 @@ describe('route guard failure modes', () => {
     expect(api.validateToken).not.toHaveBeenCalled();
   });
 
+  describe('situation room Leitstelle marking (T-17)', () => {
+    const situationGuard = () =>
+      routes.find((route) => route.path === 'situation-room')!.canActivate![1] as CanActivateFn;
+
+    it('redirects an ordinary QR session to its home route', async () => {
+      auth.activeSession.mockReturnValue({ tokenType: 'qr' });
+      auth.canViewSituationRoom = vi.fn(() => false);
+
+      expect(await run(situationGuard(), '/situation-room')).toEqual({
+        redirect: '/role-selection',
+      });
+    });
+
+    it('lets a QR session marked Leitstelle through', async () => {
+      auth.activeSession.mockReturnValue({ tokenType: 'qr' });
+      auth.canViewSituationRoom = vi.fn(() => true);
+
+      expect(await run(situationGuard(), '/situation-room')).toBe(true);
+    });
+  });
+
   it.each(['admin', 'leitstelle'] as const)(
     'settles an offline %s redirect on its login page without expiring the journal owner',
     async (tokenType) => {

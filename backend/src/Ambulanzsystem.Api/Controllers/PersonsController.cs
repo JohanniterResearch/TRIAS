@@ -21,7 +21,7 @@ namespace Ambulanzsystem.Api.Controllers;
 public class PersonsController(AppDbContext db, AuditService audit, SceneNotifier notifier) : ControllerBase
 {
     [HttpGet("persons")]
-    [Authorize(Policy = AuthPolicies.TriageWrite)]
+    [Authorize(Policy = AuthPolicies.LagebildRead)]
     [AuditRead("patient_list", AuditIdSource.Query, "operationSceneId")]
     public async Task<IActionResult> List([FromQuery] int operationSceneId)
     {

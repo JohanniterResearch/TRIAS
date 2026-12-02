@@ -580,7 +580,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List teams for a scene. Policy TriageWrite.
+         * List teams for a scene. Policy LagebildRead (QR sessions only with a Leitstelle-marked login code).
          * @description Lists the coordination teams assigned to the requested operation scene.
          */
         get: operations["listTeams"];
@@ -605,7 +605,7 @@ export interface paths {
         };
         get?: never;
         /**
-         * Update any subset of optional coordination fields (FR-TEAM-07 — every field independently optional/clearable). Policy TriageWrite.
+         * Update any subset of optional coordination fields (FR-TEAM-07 — every field independently optional/clearable). Policy LagebildRead (QR sessions only with a Leitstelle-marked login code).
          * @description Updates the supplied coordination fields for the identified team. Team coordination is online-only in V1: requests carry no client timestamp, disjoint fields are updated independently, and concurrent writes to the same field use database-arrival order.
          */
         put: operations["updateTeam"];
@@ -624,7 +624,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List patients linked to a scene (situation room + patient overview). Policy TriageWrite. Every request is read-audit-logged (D7).
+         * List patients linked to a scene (situation room + patient overview). Policy LagebildRead (QR sessions only with a Leitstelle-marked login code). Every request is read-audit-logged (D7).
          * @description Lists patients linked to the requested visible operation scene and records the read in the audit log.
          */
         get: operations["listPersons"];
@@ -1062,6 +1062,8 @@ export interface components {
             revokedAt?: string | null;
             /** Format: date-time */
             createdAt: string;
+            /** @description QR sessions of this code may open the Lagebild (situation room */
+            isLeitstelle: boolean;
         };
         OperationScene: {
             id: number;
@@ -2122,6 +2124,11 @@ export interface operations {
                      * @default 12
                      */
                     expiresInHours?: number;
+                    /**
+                     * @description Marks the codes as "Leitstelle" - only their QR sessions may open the Lagebild. Fixed at generation.
+                     * @default false
+                     */
+                    isLeitstelle?: boolean;
                 };
             };
         };
