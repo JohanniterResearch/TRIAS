@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
-import { BehaviorSubject, of, Subject } from 'rxjs';
+import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 
 import { ApiClient } from '../../api/api-client';
 import { AuthStore } from '../../auth/auth.store';
@@ -10,6 +10,45 @@ import { ProtokollDraftStore } from '../services/protokoll-draft-store';
 import { AmbulanzprotokollPage } from './ambulanzprotokoll-page';
 
 describe('AmbulanzprotokollPage route reuse', () => {
+  it('passes the same export key on explicit retry and starts a new action after success', async () => {
+    const exportProtokollPage1 = vi
+      .fn()
+      .mockReturnValue(throwError(() => new TypeError('offline')));
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: ActivatedRoute,
+          useValue: { paramMap: new BehaviorSubject(convertToParamMap({ patientId: '1' })) },
+        },
+        { provide: Router, useValue: { navigateByUrl: vi.fn() } },
+        {
+          provide: ApiClient,
+          useValue: { getProtokollPage1: () => of(record('A')), exportProtokollPage1 },
+        },
+        {
+          provide: ProtokollDraftStore,
+          useValue: { get: () => Promise.resolve(null), put: vi.fn() },
+        },
+        { provide: OfflineQueueService, useValue: queue() },
+        { provide: ResponderStateStore, useValue: { patient: () => null, scene: () => null } },
+      ],
+    });
+    const page: any = TestBed.runInInjectionContext(() => new AmbulanzprotokollPage());
+    await tick();
+    page.downloadExport();
+    page.downloadExport();
+    expect(exportProtokollPage1.mock.calls[1][1]).toBe(exportProtokollPage1.mock.calls[0][1]);
+    expect(exportProtokollPage1.mock.calls[0][1]).toMatch(/^[0-9a-f-]{36}$/);
+    URL.createObjectURL = vi.fn().mockReturnValue('blob:test');
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    exportProtokollPage1.mockReturnValue(of({}));
+    page.downloadExport();
+    page.downloadExport();
+    expect(exportProtokollPage1.mock.calls[3][1]).not.toBe(exportProtokollPage1.mock.calls[2][1]);
+    page.ngOnDestroy();
+  });
+
   it('restores the signature when its canvas is recreated', async () => {
     history.replaceState({}, '');
     TestBed.configureTestingModule({
@@ -351,6 +390,102 @@ describe('AmbulanzprotokollPage legacy queue acknowledgement', () => {
       page.ngOnDestroy();
     },
   );
+  it('applies rejected server fields individually and preserves a newer local edit, even an edit back to the same value', async () => {
+    const offline = queue();
+    let counter = 0;
+    offline.queueProtocol.mockImplementation(() => Promise.resolve('order-' + ++counter));
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: ActivatedRoute,
+          useValue: { paramMap: new BehaviorSubject(convertToParamMap({ patientId: '1' })) },
+        },
+        { provide: Router, useValue: { navigateByUrl: vi.fn() } },
+        { provide: ApiClient, useValue: { getProtokollPage1: () => of(record('Alt')) } },
+        {
+          provide: ProtokollDraftStore,
+          useValue: { get: () => Promise.resolve(null), put: vi.fn() },
+        },
+        { provide: OfflineQueueService, useValue: offline },
+        { provide: ResponderStateStore, useValue: { patient: () => null, scene: () => null } },
+      ],
+    });
+    const page: any = TestBed.runInInjectionContext(() => new AmbulanzprotokollPage());
+    await tick();
+    page.setValue('patient.vorname', 'Alt');
+    await tick();
+    page.setValue('patient.familienname', 'Neu');
+    await tick();
+    const results = ['patient.vorname', 'patient.familienname'].map((field) => ({
+      field,
+      outcome: 'rejected',
+      conflictReason: 'older_edit',
+      serverValue: 'Server',
+    }));
+    offline.protocolResults.next({
+      patientId: 1,
+      sourcePatientId: 1,
+      writeId: 'order-1',
+      record: { ...record('Server'), fieldResults: results },
+    });
+    expect(page.form().patient.vorname).toBe('Server');
+    expect(page.form().patient.familienname).toBe('Neu');
+    page.setValue('patient.vorname', 'Andere');
+    await tick();
+    page.setValue('patient.vorname', 'Server');
+    await tick();
+    offline.protocolResults.next({
+      patientId: 1,
+      sourcePatientId: 1,
+      writeId: 'order-3',
+      record: {
+        ...record('Veraltet'),
+        fieldResults: [{ field: 'patient.vorname', outcome: 'rejected', serverValue: 'Veraltet' }],
+      },
+    });
+    expect(page.form().patient.vorname).toBe('Server');
+    page.ngOnDestroy();
+  });
+  it('reconciles a conflict received while the pending draft is still loading after reload', async () => {
+    const offline = queue();
+    let finish!: (value: any) => void;
+    offline.pendingProtocol.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const result = {
+      patientId: 1,
+      sourcePatientId: 1,
+      writeId: 'reloaded',
+      record: {
+        ...record('Server'),
+        fieldResults: [{ field: 'patient.vorname', outcome: 'rejected', serverValue: 'Server' }],
+      },
+    };
+    let received: any;
+    (offline as any).protocolResult = () => received;
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: ActivatedRoute,
+          useValue: { paramMap: new BehaviorSubject(convertToParamMap({ patientId: '1' })) },
+        },
+        { provide: Router, useValue: { navigateByUrl: vi.fn() } },
+        { provide: ApiClient, useValue: { getProtokollPage1: () => of(record('Server')) } },
+        {
+          provide: ProtokollDraftStore,
+          useValue: { get: () => Promise.resolve(record('Alt')), put: vi.fn() },
+        },
+        { provide: OfflineQueueService, useValue: offline },
+        { provide: ResponderStateStore, useValue: { patient: () => null, scene: () => null } },
+      ],
+    });
+    const page: any = TestBed.runInInjectionContext(() => new AmbulanzprotokollPage());
+    await tick();
+    received = result;
+    offline.protocolResults.next(result); // Response arrives before pending.writeId is loaded.
+    finish({ ...record('Alt'), patientId: 1, writeId: 'reloaded' });
+    await tick();
+    expect(page.form().patient.vorname).toBe('Server');
+    page.ngOnDestroy();
+  });
 });
 
 function record(name: string): any {
@@ -372,6 +507,7 @@ function queue() {
     whenReady: () => Promise.resolve(),
     pendingProtocol: vi.fn().mockResolvedValue(null),
     protocolSaved: new Subject<any>(),
+    protocolResults: new Subject<any>(),
     flush: vi.fn().mockResolvedValue(undefined),
   };
 }
