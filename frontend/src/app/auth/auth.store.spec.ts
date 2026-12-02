@@ -47,16 +47,22 @@ describe('AuthStore session matching', () => {
     expect(auth.sessionIdentity()).not.toBe(identity);
   });
 
+  // T-11: an expired access token is tolerated only within the 12-hour offline grace since the
+  // server last confirmed the session; afterwards the unflagged session is rejected.
   it.each(['user', 'qr'] as const)(
-    'rejects an unflagged expired %s JWT for responder/QR access',
+    'rejects an unflagged expired %s JWT for responder/QR access once the offline grace has passed',
     (tokenType) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-11-28T08:00:00Z'));
       const auth = TestBed.inject(AuthStore);
       auth.setResponderSession({
         token: jwtWithExpiry(Date.now() - 1_000),
         tokenType,
       });
 
+      vi.setSystemTime(new Date('2026-11-28T20:00:01Z'));
       expect(auth.hasPersistedSession('responder-or-qr')).toBe(false);
+      vi.useRealTimers();
     },
   );
 
@@ -78,6 +84,59 @@ describe('AuthStore session matching', () => {
     );
 
     expect(TestBed.inject(AuthStore).eventSceneId()).toBe(4);
+  });
+
+  describe('offline grace (T-11)', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('keeps a responder session with an expired access token usable for 12 hours', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-11-28T08:00:00Z'));
+      const auth = TestBed.inject(AuthStore);
+      auth.setResponderSession({
+        token: jwtWithExpiry(Date.now() + 15 * 60_000),
+        tokenType: 'user',
+      });
+
+      vi.setSystemTime(new Date('2026-11-28T19:59:00Z'));
+      expect(auth.hasPersistedSession('responder-or-qr')).toBe(true);
+
+      vi.setSystemTime(new Date('2026-11-28T20:00:01Z'));
+      expect(auth.hasPersistedSession('responder-or-qr')).toBe(false);
+    });
+
+    it('applies the grace to QR sessions but not to administrative sessions', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-11-28T08:00:00Z'));
+      const auth = TestBed.inject(AuthStore);
+
+      auth.setResponderSession({ token: jwtWithExpiry(Date.now() + 60_000), tokenType: 'qr' });
+      vi.setSystemTime(new Date('2026-11-28T10:00:00Z'));
+      expect(auth.hasPersistedSession('responder-or-qr')).toBe(true);
+
+      auth.setAdminSession({ token: jwtWithExpiry(Date.now() + 60_000), tokenType: 'admin' });
+      vi.setSystemTime(new Date('2026-11-28T12:00:00Z'));
+      expect(auth.hasPersistedSession('admin')).toBe(false);
+    });
+
+    it('restarts the 12-hour grace whenever the server confirms the session', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-11-28T08:00:00Z'));
+      const auth = TestBed.inject(AuthStore);
+      auth.setResponderSession({ token: jwtWithExpiry(Date.now() + 60_000), tokenType: 'qr' });
+      expect(auth.offlineDeadline()).toBe(Date.parse('2026-11-28T20:00:00Z'));
+
+      vi.setSystemTime(new Date('2026-11-28T10:00:00Z'));
+      auth.markVerified();
+      expect(auth.offlineDeadline()).toBe(Date.parse('2026-11-28T22:00:00Z'));
+    });
+
+    it('has no deadline once the session is expired', () => {
+      const auth = TestBed.inject(AuthStore);
+      auth.setResponderSession({ token: jwtWithPayload({}), tokenType: 'user' });
+      auth.markExpired();
+      expect(auth.offlineDeadline()).toBeNull();
+    });
   });
 });
 

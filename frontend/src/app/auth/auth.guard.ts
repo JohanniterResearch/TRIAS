@@ -58,6 +58,7 @@ export function requireSession(
               sessionStillOwned() &&
               validationResult(auth, requirement, result.role as TokenType | undefined)
             ) {
+              auth.markVerified();
               sync.clearValidationDegraded();
             }
           },
@@ -101,7 +102,13 @@ export function requireSession(
                 return router.createUrlTree([loginRoute(requirement, activeType)]);
               }
               sync.clearValidationDegraded();
-              return validationResult(auth, requirement, result.role as TokenType | undefined);
+              const allowed = validationResult(
+                auth,
+                requirement,
+                result.role as TokenType | undefined,
+              );
+              if (allowed) auth.markVerified();
+              return allowed;
             }),
           );
     return validate().pipe(

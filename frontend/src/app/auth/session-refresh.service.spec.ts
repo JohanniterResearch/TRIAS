@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 
 import { ApiClient, ApiRequestError } from '../api/api-client';
 import { AuthStore } from './auth.store';
@@ -19,6 +19,7 @@ describe('SessionRefreshService', () => {
           useValue: {
             activeSession: () => ({ refreshToken: 'refresh-a', tokenType: 'user' }),
             tokenExpiresAt: () => null,
+            offlineDeadline: () => null,
             sessionIdentity: () => identity,
             markExpired: vi.fn(),
           },
@@ -57,6 +58,7 @@ describe('SessionRefreshService', () => {
           useValue: {
             activeSession: () => session,
             tokenExpiresAt: () => null,
+            offlineDeadline: () => null,
             sessionIdentity: () => identity,
             markExpired: vi.fn(),
           },
@@ -80,6 +82,7 @@ describe('SessionRefreshService', () => {
     const auth = {
       activeSession: () => ({ tokenType: 'qr' }),
       tokenExpiresAt: () => null,
+      offlineDeadline: () => null,
       sessionIdentity: () => currentIdentity,
       markExpired: vi.fn(),
     };
@@ -106,6 +109,7 @@ describe('SessionRefreshService', () => {
     const auth = {
       activeSession: () => session,
       tokenExpiresAt: () => null,
+      offlineDeadline: () => null,
       sessionIdentity: () => identity,
       markExpired: vi.fn(),
     };
@@ -128,5 +132,95 @@ describe('SessionRefreshService', () => {
     expect(session).toEqual({ refreshToken: 'refresh-b', tokenType: 'user' });
     expect(assign).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+
+  describe('offline grace (T-11)', () => {
+    function setup(session: object, api: object, deadline: number | null = null) {
+      const identity = {};
+      const auth = {
+        activeSession: () => session,
+        tokenExpiresAt: () => null,
+        offlineDeadline: () => deadline,
+        sessionIdentity: () => identity,
+        markExpired: vi.fn(),
+        markVerified: vi.fn(),
+      };
+      const assign = vi.fn();
+      vi.stubGlobal('location', { assign });
+      TestBed.configureTestingModule({
+        providers: [
+          SessionRefreshService,
+          { provide: ApiClient, useValue: api },
+          { provide: AuthStore, useValue: auth },
+        ],
+      });
+      return { service: TestBed.inject(SessionRefreshService), auth, assign };
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    it('logs out locally when the 12-hour grace ends, even offline', () => {
+      vi.useFakeTimers();
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      const { auth, assign } = setup(
+        { tokenType: 'user', refreshToken: 'r' },
+        {},
+        Date.now() + 1000,
+      );
+      TestBed.tick();
+
+      vi.advanceTimersByTime(999);
+      expect(auth.markExpired).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(auth.markExpired).toHaveBeenCalledOnce();
+      expect(assign).toHaveBeenCalledWith('/login');
+    });
+
+    it('keeps an expired QR token working while offline instead of logging out', () => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      const api = { validateToken: vi.fn() };
+      const { service, auth } = setup({ tokenType: 'qr' }, api);
+
+      (service as any).confirmTokenOnlyExpiry();
+
+      expect(api.validateToken).not.toHaveBeenCalled();
+      expect(auth.markExpired).not.toHaveBeenCalled();
+    });
+
+    it('logs out a revoked QR session as soon as the device is back online', () => {
+      const api = { validateToken: vi.fn(() => throwError(() => new ApiRequestError(401, null))) };
+      const { service, auth, assign } = setup({ tokenType: 'qr' }, api);
+
+      (service as any).revalidateAfterReconnect();
+
+      expect(auth.markExpired).toHaveBeenCalledOnce();
+      expect(assign).toHaveBeenCalledWith('/login');
+    });
+
+    it('stays logged in when the server is still unreachable after reconnecting', () => {
+      const api = { validateToken: vi.fn(() => throwError(() => new TypeError('network'))) };
+      const { service, auth } = setup({ tokenType: 'qr' }, api);
+
+      (service as any).revalidateAfterReconnect();
+
+      expect(auth.markExpired).not.toHaveBeenCalled();
+    });
+
+    it('renews a refreshable session after reconnecting and extends its grace on success', () => {
+      const api = {
+        validateToken: vi.fn(() => of({ valid: true, role: 'user' })),
+        refreshSession: vi.fn(),
+      };
+      const { service, auth } = setup({ tokenType: 'user', refreshToken: 'r' }, api);
+
+      (service as any).revalidateAfterReconnect();
+
+      expect(auth.markVerified).toHaveBeenCalledOnce();
+      expect(auth.markExpired).not.toHaveBeenCalled();
+    });
   });
 });
