@@ -35,7 +35,9 @@ internal static class TestDatabaseIsolation
         }
 
         Environment.SetEnvironmentVariable("ConnectionStrings__Default", TestConnectionString);
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => DropDatabase();
+        // Keep the isolated database when validation must not delete any data.
+        if (!string.Equals(Environment.GetEnvironmentVariable("TRIAS_TEST_KEEP_DATABASE"), "true", StringComparison.OrdinalIgnoreCase))
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => DropDatabase();
     }
 
     private static void DropDatabase()
