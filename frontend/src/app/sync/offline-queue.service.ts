@@ -314,6 +314,9 @@ export class OfflineQueueService {
       for (const item of this.unsavedClinical.values()) await this.persistClinical(item);
       await this.persistence;
       if (!navigator.onLine) return;
+      if (!this.syncStatus.serverReachable()) {
+        await firstValueFrom(this.api.getHealth()).catch(() => undefined);
+      }
       for (let item of await this.items()) {
         // Never send a persisted predecessor while its replacement still needs a local commit.
         if (this.unsavedClinical.has(item.id)) continue;
