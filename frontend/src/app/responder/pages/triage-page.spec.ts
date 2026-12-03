@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 
 import { ApiClient, ApiRequestError } from '../../api/api-client';
 import { OfflineQueueService } from '../../sync/offline-queue.service';
@@ -12,18 +12,26 @@ import { TriagePage } from './triage-page';
 
 describe('triage flag edits', () => {
   const patient = signal<any>(null);
+  const blockedItems = signal<any[]>([]);
+  const queuedWriteIds = signal<ReadonlySet<string>>(new Set());
+  const patientResults = new Subject<any>();
   const api = { updateTriage: vi.fn(), updatePatientLocation: vi.fn() };
   const queue = {
     pendingTriage: vi.fn(),
     queueTriage: vi.fn(),
     queueLocation: vi.fn(),
     flush: vi.fn().mockResolvedValue(undefined),
+    patientResults: patientResults.asObservable(),
+    blockedItems,
+    queuedWriteIds,
   };
 
   beforeEach(() => {
     localStorage.clear();
     history.replaceState({}, '');
     vi.clearAllMocks();
+    blockedItems.set([]);
+    queuedWriteIds.set(new Set());
     patient.set({
       id: 7,
       atmung: true,
@@ -233,4 +241,467 @@ describe('triage flag edits', () => {
       expect(queue.flush).toHaveBeenCalledWith(true);
     },
   );
+
+  it('transitions triage and location status messages from pending to saved on acknowledgement', async () => {
+    const instance = await page();
+
+    await instance.save({ triageColor: 'rot' });
+    const triageWriteId = queue.queueTriage.mock.calls[0][2];
+    expect(instance.message()).toBe('Lokal gespeichert, Sync ausstehend.');
+
+    patientResults.next({
+      patientId: 7,
+      sourcePatientId: 7,
+      writeId: triageWriteId,
+      type: 'triage',
+      superseded: false,
+      patient: { ...patient(), triageColor: 'rot' },
+    });
+    expect(instance.message()).toBe('Gespeichert.');
+
+    instance.locationForm.patchValue({ lat: 48.2, lng: 16.3 });
+    await instance.saveManualLocation();
+    const locationWriteId = queue.queueLocation.mock.calls[0][2];
+    expect(instance.message()).toBe('Lokal gespeichert, Sync ausstehend.');
+
+    patientResults.next({
+      patientId: 7,
+      sourcePatientId: 7,
+      writeId: locationWriteId,
+      type: 'location',
+      superseded: false,
+      patient: { ...patient(), latitudePatient: 48.2, longitudePatient: 16.3 },
+    });
+    expect(instance.message()).toBe('Position gespeichert.');
+  });
+
+  it('keeps pending status when an older write is acknowledged after a newer edit', async () => {
+    const instance = await page();
+
+    await instance.save({ triageColor: 'rot' });
+    const firstWriteId = queue.queueTriage.mock.calls[0][2];
+    await instance.save({ triageColor: 'gelb' });
+    const secondWriteId = queue.queueTriage.mock.calls[1][2];
+
+    patientResults.next({
+      patientId: 7,
+      sourcePatientId: 7,
+      writeId: firstWriteId,
+      type: 'triage',
+      superseded: false,
+      patient: { ...patient(), triageColor: 'rot' },
+    });
+    expect(instance.message()).toBe('Lokal gespeichert, Sync ausstehend.');
+
+    patientResults.next({
+      patientId: 7,
+      sourcePatientId: 7,
+      writeId: secondWriteId,
+      type: 'triage',
+      superseded: false,
+      patient: { ...patient(), triageColor: 'gelb' },
+    });
+    expect(instance.message()).toBe('Gespeichert.');
+  });
+
+  it('clears the saved banner on field conflict rejection', async () => {
+    const instance = await page();
+
+    await instance.save({ triageColor: 'rot' });
+    const conflictWriteId = queue.queueTriage.mock.calls[0][2];
+    patientResults.next({
+      patientId: 7,
+      sourcePatientId: 7,
+      writeId: conflictWriteId,
+      type: 'triage',
+      superseded: false,
+      patient: {
+        ...patient(),
+        fieldResults: [{ field: 'triageColor', outcome: 'rejected' }],
+      },
+    });
+    expect(instance.message()).toBe('');
+  });
+
+  it('matches blocked items by writeId so an older blocked triage edit does not fail a newer edit', async () => {
+    blockedItems.set([
+      {
+        id: 'triage:7:old',
+        writeId: 'old-blocked-write',
+        type: 'triage',
+        patientId: 7,
+        errorStatus: 400,
+        lastError: 'Alte Triage abgelehnt.',
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+    const instance = await page();
+
+    await instance.save({ triageColor: 'gelb' });
+    TestBed.tick();
+    const newWriteId = queue.queueTriage.mock.calls[0][2];
+    expect(instance.error()).toBe('');
+    expect(instance.message()).toBe('Lokal gespeichert, Sync ausstehend.');
+
+    patientResults.next({
+      patientId: 7,
+      sourcePatientId: 7,
+      writeId: newWriteId,
+      type: 'triage',
+      superseded: false,
+      patient: { ...patient(), triageColor: 'gelb' },
+    });
+    expect(instance.message()).toBe('Gespeichert.');
+    expect(instance.error()).toBe('');
+  });
+
+  it('reactively reports a deferred rejection that arrives after flush returns', async () => {
+    const instance = await page();
+
+    await instance.save({ triageColor: 'rot' });
+    TestBed.tick();
+    const writeId = queue.queueTriage.mock.calls[0][2];
+    expect(instance.message()).toBe('Lokal gespeichert, Sync ausstehend.');
+    expect(instance.error()).toBe('');
+
+    blockedItems.set([
+      {
+        id: `triage:7:${writeId}`,
+        writeId,
+        type: 'triage',
+        patientId: 7,
+        errorStatus: 403,
+        lastError: 'Einsatz abgeschlossen.',
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+    TestBed.tick();
+    expect(instance.message()).toBe('');
+    expect(instance.error()).toBe('Einsatz abgeschlossen.');
+  });
+
+  it('clears the blocked error and shows saved status when a retried write succeeds', async () => {
+    const instance = await page();
+
+    await instance.save({ triageColor: 'rot' });
+    const writeId = queue.queueTriage.mock.calls[0][2];
+    queuedWriteIds.set(new Set([writeId]));
+    blockedItems.set([
+      {
+        id: `triage:7:${writeId}`,
+        writeId,
+        type: 'triage',
+        patientId: 7,
+        errorStatus: 403,
+        lastError: 'Einsatz vorübergehend gesperrt.',
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+    TestBed.tick();
+    expect(instance.error()).toBe('Einsatz vorübergehend gesperrt.');
+    expect(instance.message()).toBe('');
+
+    blockedItems.set([]);
+    TestBed.tick();
+    expect(instance.error()).toBe('');
+    expect(instance.message()).toBe('Lokal gespeichert, Sync ausstehend.');
+
+    patientResults.next({
+      patientId: 7,
+      sourcePatientId: 7,
+      writeId,
+      type: 'triage',
+      superseded: false,
+      patient: { ...patient(), triageColor: 'rot' },
+    });
+    queuedWriteIds.set(new Set());
+    TestBed.tick();
+    expect(instance.error()).toBe('');
+    expect(instance.message()).toBe('Gespeichert.');
+  });
+
+  it('clears the rejection error when a blocked write is discarded', async () => {
+    const instance = await page();
+
+    await instance.save({ triageColor: 'rot' });
+    const writeId = queue.queueTriage.mock.calls[0][2];
+    queuedWriteIds.set(new Set([writeId]));
+    blockedItems.set([
+      {
+        id: `triage:7:${writeId}`,
+        writeId,
+        type: 'triage',
+        patientId: 7,
+        errorStatus: 400,
+        lastError: 'Ungültiger Wert.',
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+    TestBed.tick();
+    expect(instance.error()).toBe('Ungültiger Wert.');
+
+    queuedWriteIds.set(new Set());
+    blockedItems.set([]);
+    TestBed.tick();
+    expect(instance.error()).toBe('');
+    expect(instance.message()).toBe('');
+  });
+
+  it('keeps tracking a write after local persistence fails so automatic recovery clears the error', async () => {
+    const instance = await page();
+    queue.queueTriage.mockRejectedValueOnce(new Error('IndexedDB transaction aborted'));
+
+    await instance.save({ triageColor: 'rot' });
+    const writeId = queue.queueTriage.mock.calls[0][2];
+    expect(instance.error()).toContain('nicht dauerhaft gespeichert');
+    expect(instance.message()).toBe('');
+
+    patientResults.next({
+      patientId: 7,
+      sourcePatientId: 7,
+      writeId,
+      type: 'triage',
+      superseded: false,
+      patient: { ...patient(), triageColor: 'rot' },
+    });
+    expect(instance.error()).toBe('');
+    expect(instance.message()).toBe('Gespeichert.');
+  });
+
+  it('preserves location validation errors when an in-flight triage acknowledgement arrives', async () => {
+    const instance = await page();
+
+    await instance.save({ triageColor: 'rot' });
+    const triageWriteId = queue.queueTriage.mock.calls[0][2];
+
+    await instance.saveManualLocation();
+    expect(instance.locationValidationError()).toBe('Latitude und Longitude sind erforderlich.');
+
+    patientResults.next({
+      patientId: 7,
+      sourcePatientId: 7,
+      writeId: triageWriteId,
+      type: 'triage',
+      superseded: false,
+      patient: { ...patient(), triageColor: 'rot' },
+    });
+    expect(instance.message()).toBe('Gespeichert.');
+    expect(instance.locationValidationError()).toBe('Latitude und Longitude sind erforderlich.');
+
+    instance.locationForm.patchValue({ lat: 48.2, lng: 16.3 });
+    expect(instance.locationValidationError()).toBe('');
+  });
+
+  it('clears the previous saved banner immediately when a new save starts', async () => {
+    const instance = await page();
+
+    await instance.save({ triageColor: 'rot' });
+    const firstWriteId = queue.queueTriage.mock.calls[0][2];
+    patientResults.next({
+      patientId: 7,
+      sourcePatientId: 7,
+      writeId: firstWriteId,
+      type: 'triage',
+      superseded: false,
+      patient: { ...patient(), triageColor: 'rot' },
+    });
+    expect(instance.message()).toBe('Gespeichert.');
+
+    let resolveSecond!: () => void;
+    queue.queueTriage.mockReturnValueOnce(
+      new Promise<void>((resolve) => (resolveSecond = resolve)),
+    );
+    const second = instance.save({ triageColor: 'gelb' });
+    expect(instance.message()).toBe('');
+
+    resolveSecond();
+    await second;
+    expect(instance.message()).toBe('Lokal gespeichert, Sync ausstehend.');
+  });
+
+  it.each(['triage', 'location'])(
+    'ignores an earlier %s persistence error after a newer edit starts',
+    async (kind) => {
+      const instance = await page();
+      const persist = kind === 'triage' ? queue.queueTriage : queue.queueLocation;
+      let rejectFirst!: (error: Error) => void;
+      persist.mockReturnValueOnce(
+        new Promise((_resolve, fail) => {
+          rejectFirst = fail;
+        }),
+      );
+      const submit =
+        kind === 'triage'
+          ? (color: string) => instance.save({ triageColor: color })
+          : () => {
+              instance.locationForm.patchValue({ lat: 48.2, lng: 16.3 });
+              return instance.saveManualLocation();
+            };
+
+      const first = submit('rot');
+      const second = submit('gelb');
+      await second;
+      const secondWriteId = persist.mock.calls[1][2];
+
+      patientResults.next({
+        patientId: 7,
+        sourcePatientId: 7,
+        writeId: secondWriteId,
+        type: kind,
+        superseded: false,
+        patient: { ...patient(), triageColor: 'gelb' },
+      });
+      const expectedSaved = kind === 'location' ? 'Position gespeichert.' : 'Gespeichert.';
+      expect(instance.message()).toBe(expectedSaved);
+
+      rejectFirst(new Error('IndexedDB transaction aborted'));
+      await first;
+      expect(instance.error()).toBe('');
+      expect(instance.message()).toBe(expectedSaved);
+    },
+  );
+
+  it('clears the local-save retry error once a recovered write appears in the durable queue', async () => {
+    const instance = await page();
+    queue.queueTriage.mockRejectedValueOnce(new Error('IndexedDB transaction aborted'));
+
+    await instance.save({ triageColor: 'rot' });
+    const writeId = queue.queueTriage.mock.calls[0][2];
+    expect(instance.error()).toContain('nicht dauerhaft');
+
+    queuedWriteIds.set(new Set([writeId]));
+    TestBed.tick();
+    expect(instance.error()).toBe('');
+    expect(instance.message()).toBe('Lokal gespeichert, Sync ausstehend.');
+  });
+
+  it('clears pending status without implying server acceptance when a dependent write is discarded', async () => {
+    patient.set({ ...patient(), id: -7 });
+    const instance = await page();
+
+    await instance.save({ triageColor: 'rot' });
+    const writeId = queue.queueTriage.mock.calls[0][2];
+    queuedWriteIds.set(new Set([writeId]));
+    TestBed.tick();
+    expect(instance.message()).toBe('Lokal gespeichert, Sync ausstehend.');
+
+    queuedWriteIds.set(new Set());
+    TestBed.tick();
+    expect(instance.message()).toBe('');
+    expect(instance.error()).toBe('');
+  });
+
+  it('keeps pending status when a write has not yet been observed in queuedWriteIds', async () => {
+    const instance = await page();
+
+    await instance.save({ triageColor: 'rot' });
+    TestBed.tick();
+    expect(instance.message()).toBe('Lokal gespeichert, Sync ausstehend.');
+    expect(instance.error()).toBe('');
+  });
+
+  it.each(['triage', 'location'])(
+    'does not report a flush failure as a local %s persistence error',
+    async (kind) => {
+      const instance = await page();
+      const persist = kind === 'triage' ? queue.queueTriage : queue.queueLocation;
+      queue.flush.mockRejectedValueOnce(new Error('queue read failed'));
+      const submit =
+        kind === 'triage'
+          ? () => instance.save({ triageColor: 'rot' })
+          : () => {
+              instance.locationForm.patchValue({ lat: 48.2, lng: 16.3 });
+              return instance.saveManualLocation();
+            };
+
+      await submit();
+      expect(instance.error()).toBe('');
+      expect(instance.message()).toBe('Lokal gespeichert, Sync ausstehend.');
+      expect(persist).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('does not overwrite durable status when capture rejects after a snapshot already confirmed the write', async () => {
+    const instance = await page();
+    let rejectCapture!: (error: Error) => void;
+    queue.queueTriage.mockReturnValueOnce(
+      new Promise<void>((_resolve, fail) => {
+        rejectCapture = fail;
+      }),
+    );
+
+    const saving = instance.save({ triageColor: 'rot' });
+    const writeId = queue.queueTriage.mock.calls[0][2];
+    queuedWriteIds.set(new Set([writeId]));
+    TestBed.tick();
+    expect(instance.message()).toBe('Lokal gespeichert, Sync ausstehend.');
+
+    rejectCapture(new Error('unexpected post-snapshot rejection'));
+    await saving;
+    expect(instance.error()).toBe('');
+    expect(instance.message()).toBe('Lokal gespeichert, Sync ausstehend.');
+  });
+
+  it('keeps flag restore errors separate from active write queue status', async () => {
+    queue.pendingTriage.mockRejectedValueOnce(new Error('IndexedDB unavailable'));
+    const instance = await page();
+
+    await vi.waitFor(() => expect(instance.restoreError()).toContain('Lokale Triage-Änderungen'));
+
+    await instance.save({ triageColor: 'rot' });
+    const writeId = queue.queueTriage.mock.calls[0][2];
+    queuedWriteIds.set(new Set([writeId]));
+    TestBed.tick();
+    expect(instance.restoreError()).toContain('Lokale Triage-Änderungen');
+    expect(instance.error()).toBe('');
+  });
+
+  it('ignores an older failed pendingTriage read after a newer restore succeeds', async () => {
+    let rejectOlder!: (error: Error) => void;
+    queue.pendingTriage
+      .mockReturnValueOnce(
+        new Promise((_resolve, fail) => {
+          rejectOlder = fail;
+        }),
+      )
+      .mockResolvedValueOnce([{ transport: true }]);
+
+    const instance = await page();
+    TestBed.inject(SyncStatusService).setPending(1, '2026-01-01T00:00:00Z');
+    TestBed.tick();
+    await Promise.resolve();
+    expect(instance.flagsForm.controls.transport.value).toBe(true);
+    expect(instance.restoreError()).toBe('');
+
+    rejectOlder(new Error('stale read failed'));
+    await Promise.resolve();
+    expect(instance.restoreError()).toBe('');
+    expect(instance.flagsForm.controls.transport.value).toBe(true);
+  });
+
+  it('ignores an in-flight failed restore from a previous patient and clears prior restore errors on patient switch', async () => {
+    let rejectPatient7!: (error: Error) => void;
+    queue.pendingTriage
+      .mockRejectedValueOnce(new Error('initial patient 7 failure'))
+      .mockReturnValueOnce(
+        new Promise((_resolve, fail) => {
+          rejectPatient7 = fail;
+        }),
+      )
+      .mockResolvedValueOnce([]);
+
+    const instance = await page();
+    await vi.waitFor(() => expect(instance.restoreError()).toContain('Lokale Triage-Änderungen'));
+
+    TestBed.inject(SyncStatusService).setPending(1, '2026-01-01T00:00:00Z');
+    TestBed.tick();
+
+    patient.set({ ...patient(), id: 8 });
+    TestBed.tick();
+    expect(instance.restoreError()).toBe('');
+
+    rejectPatient7(new Error('old patient failed'));
+    await Promise.resolve();
+    expect(instance.restoreError()).toBe('');
+  });
 });

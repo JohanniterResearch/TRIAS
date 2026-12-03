@@ -69,6 +69,7 @@ type QueueItem = QueueMetadata & { id: string; createdAt: string } & (
   );
 export interface BlockedItem {
   id: string;
+  writeId?: string;
   type: QueueItem['type'];
   patientId: number;
   errorStatus: number | null;
@@ -119,6 +120,7 @@ export class OfflineQueueService {
   private readonly unsavedClinical = new Map<string, ClinicalWrite>();
   readonly localWrites = signal(0);
   readonly blockedItems = signal<BlockedItem[]>([]);
+  readonly queuedWriteIds = signal<ReadonlySet<string>>(new Set());
   private readonly exportedIds = new Set<string>();
   readonly hasPendingWork = computed(
     () =>
@@ -128,7 +130,7 @@ export class OfflineQueueService {
   readonly protocolSaved = this.protocolSavedSubject.asObservable();
   readonly bodyPartResults = signal<BodyPartCompletion[]>([]);
   readonly bodyPartPending = signal<PendingBodyPart[]>([]);
-  private bodyPartRefreshVersion = 0;
+  private statusRefreshVersion = 0;
 
   constructor() {
     window.addEventListener('online', () => this.flush().catch(() => undefined));
@@ -592,7 +594,10 @@ export class OfflineQueueService {
 
   private async add(item: QueueItem): Promise<void> {
     await this.withStore(queueStore, 'readwrite', (store) => request(store.put(item)));
-    await this.refreshStatus();
+    await this.refreshStatus().catch(() => {
+      this.syncStatus.queueReady.set(false);
+      this.syncStatus.lastQueueError.set('Lokale Warteschlange konnte nicht gelesen werden.');
+    });
   }
 
   private async ensureProtocolWriteId(item: ProtocolWrite): Promise<ProtocolWrite | null> {
@@ -747,29 +752,40 @@ export class OfflineQueueService {
   }
 
   private async refreshStatus(): Promise<void> {
-    const bodyPartVersion = ++this.bodyPartRefreshVersion;
+    const version = ++this.statusRefreshVersion;
     let items: QueueItem[];
     try {
       items = await this.items();
     } catch {
+      if (version !== this.statusRefreshVersion) return;
       this.syncStatus.queueReady.set(false);
       this.syncStatus.lastQueueError.set('Lokale Warteschlange konnte nicht gelesen werden.');
       return;
     }
-    const pendingBodyParts = await Promise.all(
-      items
-        .filter(
-          (item): item is Extract<QueueItem, { type: 'body-part' }> => item.type === 'body-part',
-        )
-        .map(async (item) => ({
-          patientId: await this.realPatientId(item.patientId),
-          sourcePatientId: item.patientId,
-          writeId: item.writeId,
-          body: item.body,
-        })),
-    );
-    if (bodyPartVersion === this.bodyPartRefreshVersion) this.bodyPartPending.set(pendingBodyParts);
+    let pendingBodyParts: PendingBodyPart[] | null = null;
+    try {
+      pendingBodyParts = await Promise.all(
+        items
+          .filter(
+            (item): item is Extract<QueueItem, { type: 'body-part' }> => item.type === 'body-part',
+          )
+          .map(async (item) => ({
+            patientId: await this.realPatientId(item.patientId),
+            sourcePatientId: item.patientId,
+            writeId: item.writeId,
+            body: item.body,
+          })),
+      );
+    } catch {
+      pendingBodyParts = null;
+    }
+    // Only the most recently started refresh may publish: an older snapshot finishing last would
+    // otherwise resurrect stale pending/blocked state.
+    if (version !== this.statusRefreshVersion) return;
     const failed = items.filter((item) => item.lastError);
+    this.queuedWriteIds.set(
+      new Set(items.map((item) => item.writeId).filter((id): id is string => Boolean(id))),
+    );
     this.blockedItems.set(
       items
         // 401 items resume after re-login, but an expired QR code or closed account can never
@@ -777,6 +793,7 @@ export class OfflineQueueService {
         .filter((item) => item.state === 'blocked')
         .map((item) => ({
           id: item.id,
+          writeId: item.writeId,
           type: item.type,
           patientId: item.type === 'manual-patient' ? item.provisionalId : item.patientId,
           errorStatus: item.errorStatus ?? null,
@@ -784,6 +801,18 @@ export class OfflineQueueService {
           createdAt: item.createdAt,
         })),
     );
+    if (pendingBodyParts === null) {
+      this.syncStatus.setPending(
+        items.length,
+        items[0]?.createdAt ?? null,
+        failed.length,
+        failed[0]?.lastError ?? null,
+      );
+      this.syncStatus.queueReady.set(false);
+      this.syncStatus.lastQueueError.set('Lokale Warteschlange konnte nicht gelesen werden.');
+      return;
+    }
+    this.bodyPartPending.set(pendingBodyParts);
     this.syncStatus.setPending(
       items.length,
       items[0]?.createdAt ?? null,
