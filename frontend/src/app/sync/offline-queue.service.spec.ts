@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { of, Subject, throwError } from 'rxjs';
 
@@ -21,6 +22,8 @@ describe('OfflineQueueService', () => {
     setPending: ReturnType<typeof vi.fn>;
     markQueueFlushed: ReturnType<typeof vi.fn>;
     serverReachable: ReturnType<typeof vi.fn>;
+    queueReady: ReturnType<typeof signal<boolean>>;
+    lastQueueError: ReturnType<typeof signal<string | null>>;
   };
   let service: OfflineQueueService;
 
@@ -37,10 +40,17 @@ describe('OfflineQueueService', () => {
       toggleBodyPart: vi.fn(),
       getHealth: vi.fn().mockReturnValue(of({ status: 'healthy' })),
     };
+    const queueReady = signal(true);
+    const lastQueueError = signal<string | null>(null);
     sync = {
-      setPending: vi.fn(),
+      setPending: vi.fn((_count, _oldestAt, _failedCount = 0, lastError: string | null = null) => {
+        queueReady.set(true);
+        lastQueueError.set(lastError);
+      }),
       markQueueFlushed: vi.fn(),
       serverReachable: vi.fn().mockReturnValue(true),
+      queueReady,
+      lastQueueError,
     };
     TestBed.configureTestingModule({
       providers: [
@@ -496,6 +506,135 @@ describe('OfflineQueueService', () => {
     await service.flush();
 
     expect(api.updateTriage).not.toHaveBeenCalled();
+  });
+
+  it('exposes writeId on blockedItems during status refresh', async () => {
+    (
+      (OfflineQueueService.prototype as any).refreshStatus as ReturnType<typeof vi.fn>
+    ).mockRestore();
+    vi.spyOn(service as any, 'items').mockResolvedValue([
+      {
+        ...triage('closed', 1),
+        writeId: 'write-blocked-1',
+        state: 'blocked',
+        errorStatus: 403,
+        lastError: 'Einsatz abgeschlossen.',
+      },
+    ]);
+
+    await (service as any).refreshStatus();
+
+    expect(service.blockedItems()).toEqual([
+      expect.objectContaining({
+        id: 'closed',
+        writeId: 'write-blocked-1',
+        type: 'triage',
+        patientId: 1,
+        errorStatus: 403,
+        lastError: 'Einsatz abgeschlossen.',
+      }),
+    ]);
+    expect(service.queuedWriteIds().has('write-blocked-1')).toBe(true);
+  });
+
+  it('publishes only the most recently started status refresh', async () => {
+    (
+      (OfflineQueueService.prototype as any).refreshStatus as ReturnType<typeof vi.fn>
+    ).mockRestore();
+    let resolveOlder!: (items: any[]) => void;
+    let resolveNewer!: (items: any[]) => void;
+    vi.spyOn(service as any, 'items')
+      .mockReturnValueOnce(new Promise((resolve) => (resolveOlder = resolve)))
+      .mockReturnValueOnce(new Promise((resolve) => (resolveNewer = resolve)));
+
+    const older = (service as any).refreshStatus();
+    const newer = (service as any).refreshStatus();
+
+    const blockedItem = {
+      ...triage('item-1', 1),
+      writeId: 'w-1',
+      state: 'blocked',
+      errorStatus: 403,
+      lastError: 'Abgelehnt.',
+    };
+    const pendingItem = {
+      ...triage('item-1', 1),
+      writeId: 'w-1',
+      state: 'pending',
+    };
+
+    resolveNewer([blockedItem]);
+    await newer;
+    resolveOlder([pendingItem]);
+    await older;
+
+    expect(service.blockedItems()).toEqual([
+      expect.objectContaining({
+        id: 'item-1',
+        writeId: 'w-1',
+        errorStatus: 403,
+        lastError: 'Abgelehnt.',
+      }),
+    ]);
+    expect(service.queuedWriteIds().has('w-1')).toBe(true);
+    expect(sync.setPending).toHaveBeenLastCalledWith(1, '2026-01-01T00:00:00Z', 1, 'Abgelehnt.');
+  });
+
+  it('resolves clinical save and publishes queuedWriteIds when body-part patient lookup fails during status refresh', async () => {
+    (
+      (OfflineQueueService.prototype as any).refreshStatus as ReturnType<typeof vi.fn>
+    ).mockRestore();
+    const stored: any[] = [
+      {
+        id: 'body-part:-3:kopf_vorne',
+        type: 'body-part',
+        patientId: -3,
+        writeId: 'w-body-part',
+        body: { idpatient: -3, bodyPartId: 'kopf_vorne', isClicked: true },
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+    ];
+    vi.spyOn(service as any, 'withStore').mockImplementation(
+      async (_name: unknown, _mode: unknown, work: any) =>
+        work({
+          put: (item: any) => {
+            stored.push(structuredClone(item));
+            return successfulRequest(undefined);
+          },
+          getAll: () => successfulRequest(structuredClone(stored)),
+        }),
+    );
+    vi.spyOn(service as any, 'realPatientId').mockRejectedValue(new Error('mapStore read failed'));
+
+    await expect(
+      service.queueTriage(7, { triageColor: 'rot' } as any, 'w-committed'),
+    ).resolves.toBeUndefined();
+
+    expect(service.localWrites()).toBe(0);
+    expect(service.queuedWriteIds().has('w-committed')).toBe(true);
+    expect(sync.queueReady()).toBe(false);
+    expect(sync.lastQueueError()).toBe('Lokale Warteschlange konnte nicht gelesen werden.');
+  });
+
+  it('resolves clinical save and reports queue error when reading queue items fails during status refresh', async () => {
+    (
+      (OfflineQueueService.prototype as any).refreshStatus as ReturnType<typeof vi.fn>
+    ).mockRestore();
+    vi.spyOn(service as any, 'withStore').mockImplementation(
+      async (_name: unknown, _mode: unknown, work: any) =>
+        work({
+          put: () => successfulRequest(undefined),
+        }),
+    );
+    vi.spyOn(service as any, 'items').mockRejectedValue(new Error('queue read failed'));
+
+    await expect(
+      service.queueLocation(7, { lat: 48.2, lng: 16.3, source: 'manual' } as any, 'w-loc'),
+    ).resolves.toBeUndefined();
+
+    expect(service.localWrites()).toBe(0);
+    expect(sync.queueReady()).toBe(false);
+    expect(sync.lastQueueError()).toBe('Lokale Warteschlange konnte nicht gelesen werden.');
   });
 
   it('treats 429 as transient instead of blocking', async () => {
