@@ -9,8 +9,9 @@ fail an API write (NFR-SAFE-03).
 
 - Path: `/hubs/scene`
 - Auth: same JWT bearer as the API (query string `access_token` per SignalR convention).
-  Any authenticated session (TriageWrite policy) may join groups within its scene scope;
-  joining a scene outside the session's event subtree is rejected.
+  The hub feeds the Lagebild, so it requires the LagebildRead policy: every human session, and
+  QR sessions only when their login code is marked "Leitstelle" (T-17). Such sessions may join
+  groups within their scene scope; joining a scene outside the session's event subtree is rejected.
 - Every join revalidates the session and current scene access before reading its snapshot.
   A subscription is registered only after the required read audit is durable.
 - Every delivery rechecks the session, JWT expiry, forced password change, and scene access

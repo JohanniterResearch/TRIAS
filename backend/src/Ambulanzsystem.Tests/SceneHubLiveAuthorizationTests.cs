@@ -60,12 +60,13 @@ public class SceneHubLiveAuthorizationTests(WebApplicationFactory<Program> facto
         var admin = new User { Username = Guid.NewGuid().ToString(), PasswordHash = "unused", Role = Role.Admin };
         db.AddRange(scene, responder, admin);
         await db.SaveChangesAsync();
-        var qr = new QrCodeLogin { QrToken = Guid.NewGuid().ToString(), EventSceneId = scene.Id, ExpiresAt = DateTime.UtcNow.AddHours(1) };
+        // Leitstelle-marked so the QR session may reach the Lagebild hub at all (T-17).
+        var qr = new QrCodeLogin { QrToken = Guid.NewGuid().ToString(), EventSceneId = scene.Id, ExpiresAt = DateTime.UtcNow.AddHours(1), IsLeitstelle = true };
         db.Add(qr);
         await db.SaveChangesAsync();
         var tokens = scope.ServiceProvider.GetRequiredService<TokenService>();
         var token = invalidation.StartsWith("qr-")
-            ? tokens.IssueQrToken(qr.Id, scene.Id, qr.ExpiresAt!.Value).Token
+            ? tokens.IssueQrToken(qr.Id, scene.Id, qr.ExpiresAt!.Value, qr.IsLeitstelle).Token
             : tokens.IssueUserToken(responder).Token;
         await using var denied = Connect(token);
         await using var allowed = Connect(tokens.IssueUserToken(admin).Token);

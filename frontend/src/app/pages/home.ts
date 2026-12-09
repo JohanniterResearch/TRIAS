@@ -1,6 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
+import { AuthStore } from '../auth/auth.store';
 import { ResponderStateStore } from '../responder/services/responder-state';
 import { ThemePreferenceService } from '../theme/theme-preference.service';
 
@@ -88,23 +89,25 @@ import { ThemePreferenceService } from '../theme/theme-preference.service';
             </span>
           </a>
 
-          <a
-            class="menu-tile feature-link situation"
-            routerLink="/situation-room"
-            (click)="vibrate()"
-          >
-            <svg class="tile-icon" viewBox="0 0 64 64" aria-hidden="true">
-              <path d="m8 14 16-6 16 6 16-6v42l-16 6-16-6-16 6z"></path>
-              <path d="M24 8v42m16-36v42"></path>
-              <path
-                d="M17 25a4 4 0 1 0 8 0c0-2.2-4-7-4-7s-4 4.8-4 7Zm20 12a4 4 0 1 0 8 0c0-2.2-4-7-4-7s-4 4.8-4 7Z"
-              ></path>
-            </svg>
-            <span class="feature-copy">
-              <strong>Lagebild</strong>
-              <span>Überblick zum Einsatz</span>
-            </span>
-          </a>
+          @if (auth.canViewSituationRoom()) {
+            <a
+              class="menu-tile feature-link situation"
+              routerLink="/situation-room"
+              (click)="vibrate()"
+            >
+              <svg class="tile-icon" viewBox="0 0 64 64" aria-hidden="true">
+                <path d="m8 14 16-6 16 6 16-6v42l-16 6-16-6-16 6z"></path>
+                <path d="M24 8v42m16-36v42"></path>
+                <path
+                  d="M17 25a4 4 0 1 0 8 0c0-2.2-4-7-4-7s-4 4.8-4 7Zm20 12a4 4 0 1 0 8 0c0-2.2-4-7-4-7s-4 4.8-4 7Z"
+                ></path>
+              </svg>
+              <span class="feature-copy">
+                <strong>Lagebild</strong>
+                <span>Überblick zum Einsatz</span>
+              </span>
+            </a>
+          }
 
           <a class="menu-tile feature-link teams" routerLink="/teams" (click)="vibrate()">
             <svg class="tile-icon" viewBox="0 0 64 64" aria-hidden="true">
@@ -160,6 +163,7 @@ import { ThemePreferenceService } from '../theme/theme-preference.service';
 export class Home {
   protected readonly state = inject(ResponderStateStore);
   protected readonly theme = inject(ThemePreferenceService);
+  protected readonly auth = inject(AuthStore);
 
   protected protocolRoute(): string {
     const patient = this.state.patient();
