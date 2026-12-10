@@ -28,6 +28,7 @@ describe('AuthStore session matching', () => {
   });
 
   it('adopts tokens rotated in another tab without replacing the session identity', () => {
+    vi.stubGlobal('location', { assign: vi.fn() });
     const auth = TestBed.inject(AuthStore);
     auth.setResponderSession({ token: 'first', refreshToken: 'first-refresh', tokenType: 'user' });
     const identity = auth.sessionIdentity();
@@ -45,6 +46,57 @@ describe('AuthStore session matching', () => {
     window.dispatchEvent(new StorageEvent('storage', { key: 'ambulanzsystem.auth.v1' }));
     expect(auth.activeSession()?.expired).toBe(true);
     expect(auth.sessionIdentity()).not.toBe(identity);
+    vi.unstubAllGlobals();
+  });
+
+  describe('logout in another tab (T-11)', () => {
+    const assign = vi.fn();
+    beforeEach(() => {
+      assign.mockClear();
+      vi.stubGlobal('location', { assign });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    function changeInOtherTab(change: object): void {
+      const stored = JSON.parse(localStorage.getItem('ambulanzsystem.auth.v1')!);
+      Object.assign(stored.responder ?? stored.admin, change);
+      localStorage.setItem('ambulanzsystem.auth.v1', JSON.stringify(stored));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'ambulanzsystem.auth.v1' }));
+    }
+
+    it.each(['user', 'qr'] as const)('takes a %s session to the login page', (tokenType) => {
+      TestBed.inject(AuthStore).setResponderSession({ token: 'token', tokenType });
+
+      changeInOtherTab({ expired: true });
+
+      expect(assign).toHaveBeenCalledExactlyOnceWith('/login');
+    });
+
+    it.each(['admin', 'leitstelle'] as const)('leaves a %s tab where it is', (tokenType) => {
+      TestBed.inject(AuthStore).setAdminSession({ token: 'token', tokenType });
+
+      changeInOtherTab({ expired: true });
+
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    it('does not reload when the other tab only rotates the tokens', () => {
+      TestBed.inject(AuthStore).setResponderSession({ token: 'token', tokenType: 'user' });
+
+      changeInOtherTab({ refreshToken: 'rotated' });
+
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    it('does not reload a tab whose session had already ended', () => {
+      const auth = TestBed.inject(AuthStore);
+      auth.setResponderSession({ token: 'token', tokenType: 'user' });
+      auth.markExpired();
+
+      changeInOtherTab({ expired: true });
+
+      expect(assign).not.toHaveBeenCalled();
+    });
   });
 
   // T-11: an expired access token is tolerated only within the 12-hour offline grace since the
@@ -129,6 +181,34 @@ describe('AuthStore session matching', () => {
       vi.setSystemTime(new Date('2026-11-28T10:00:00Z'));
       auth.markVerified();
       expect(auth.offlineDeadline()).toBe(Date.parse('2026-11-28T22:00:00Z'));
+    });
+
+    it.each(['admin', 'leitstelle'] as const)(
+      'has no offline deadline for %s sessions',
+      (tokenType) => {
+        const auth = TestBed.inject(AuthStore);
+        auth.setAdminSession({ token: jwtWithPayload({}), refreshToken: 'r', tokenType });
+        expect(auth.offlineDeadline()).toBeNull();
+      },
+    );
+
+    it.each([
+      ['rotated the tokens', { refreshToken: 'second-refresh' }],
+      ['ended the session', { expired: true }],
+    ])('does not overwrite storage after another tab %s', (_case, change) => {
+      const auth = TestBed.inject(AuthStore);
+      auth.setResponderSession({
+        token: 'first',
+        refreshToken: 'first-refresh',
+        tokenType: 'user',
+      });
+      const stored = JSON.parse(localStorage.getItem('ambulanzsystem.auth.v1')!);
+      Object.assign(stored.responder, change);
+      localStorage.setItem('ambulanzsystem.auth.v1', JSON.stringify(stored));
+
+      auth.markVerified();
+
+      expect(JSON.parse(localStorage.getItem('ambulanzsystem.auth.v1')!)).toEqual(stored);
     });
 
     it('has no deadline once the session is expired', () => {

@@ -1,4 +1,4 @@
-import { computed, Injectable, signal } from '@angular/core';
+import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
 
 import { GuardRequirement, TokenType, tokenMatchesRequirement } from './auth.rules';
 
@@ -44,7 +44,9 @@ export class AuthStore {
   // Moment the offline grace ends for the active session (T-11), or null without a session.
   readonly offlineDeadline = computed(() => {
     const session = this.activeSession();
-    return session && !session.expired ? this.graceDeadline(session) : null;
+    return session && !session.expired && worksOffline(session)
+      ? this.graceDeadline(session)
+      : null;
   });
   readonly requiresPasswordChange = computed(
     () => this.activeSession()?.requiresPasswordChange === true,
@@ -54,7 +56,7 @@ export class AuthStore {
     // Refresh tokens are single-use and the server treats a spent one as theft, revoking every
     // session of the account. So when another tab rotates or ends the session, adopt its state
     // instead of later presenting this tab's stale copy.
-    window.addEventListener('storage', (event) => {
+    const onStorage = (event: StorageEvent) => {
       if (event.key !== storageKey) return;
       const next = this.load();
       const current = this.activeSession();
@@ -68,7 +70,14 @@ export class AuthStore {
         !!current.expired === !!incoming.expired;
       if (!sameSession) this.identity.set({});
       this.state.set(next);
-    });
+      // T-11: another tab ended this responder session. Nothing else takes this one off its
+      // protected page.
+      if (current && worksOffline(current) && !current.expired && incoming?.expired) {
+        location.assign('/login');
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    inject(DestroyRef).onDestroy(() => window.removeEventListener('storage', onStorage));
   }
 
   tokenExpiresAt(): number | null {
@@ -130,7 +139,18 @@ export class AuthStore {
     if (!active || active.expired) {
       return;
     }
-    const verified = { ...active, verifiedAt: new Date().toISOString() };
+    // Another tab may have rotated or ended the session before its storage event reached this
+    // one. Writing our copy back would revive it, and a spent refresh token revokes the account.
+    const stored = this.load();
+    const persisted = stored.responder ?? stored.admin;
+    if (
+      persisted?.token !== active.token ||
+      persisted.refreshToken !== active.refreshToken ||
+      persisted.expired
+    ) {
+      return;
+    }
+    const verified = { ...persisted, verifiedAt: new Date().toISOString() };
     this.save(
       active.tokenType === 'admin' || active.tokenType === 'leitstelle'
         ? { admin: verified, responder: null }
@@ -158,10 +178,7 @@ export class AuthStore {
   }
 
   private withinOfflineGrace(session: Session): boolean {
-    return (
-      (session.tokenType === 'user' || session.tokenType === 'qr') &&
-      Date.now() < this.graceDeadline(session)
-    );
+    return worksOffline(session) && Date.now() < this.graceDeadline(session);
   }
 
   private graceDeadline(session: Session): number {
@@ -214,4 +231,9 @@ export class AuthStore {
       return emptyState;
     }
   }
+}
+
+// Only responder devices are meant to work without the server (T-11).
+function worksOffline(session: Session): boolean {
+  return session.tokenType === 'user' || session.tokenType === 'qr';
 }
