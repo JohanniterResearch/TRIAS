@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
+import { AuthStore } from '../auth/auth.store';
 import { ResponderStateStore } from '../responder/services/responder-state';
 import { Home } from './home';
 
@@ -38,6 +39,32 @@ describe('Home', () => {
       'Lagebild',
       'Teams',
     ]);
+  });
+
+  it('hides the Lagebild tile for a QR session without the Leitstelle marking (T-17)', () => {
+    TestBed.inject(AuthStore).setResponderSession({ token: qrToken({}), tokenType: 'qr' });
+    const fixture = TestBed.createComponent(Home);
+    fixture.detectChanges();
+
+    const labels = Array.from(
+      fixture.nativeElement.querySelectorAll('.feature-link strong') as NodeListOf<HTMLElement>,
+    ).map((element) => element.textContent?.trim());
+
+    expect(labels).not.toContain('Lagebild');
+    expect(labels).toContain('Patient aufnehmen');
+  });
+
+  it('shows the Lagebild tile for a QR session marked Leitstelle (T-17)', () => {
+    TestBed.inject(AuthStore).setResponderSession({
+      token: qrToken({ qr_leitstelle: 'true' }),
+      tokenType: 'qr',
+    });
+    const fixture = TestBed.createComponent(Home);
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('a.situation[href="/situation-room"]'),
+    ).not.toBeNull();
   });
 
   it('shows login tiles first and all remaining areas in a separate grid', () => {
@@ -173,3 +200,11 @@ describe('Home', () => {
     ).toBe(true);
   });
 });
+
+function qrToken(payload: object): string {
+  const encoded = btoa(JSON.stringify(payload))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+  return `header.${encoded}.signature`;
+}

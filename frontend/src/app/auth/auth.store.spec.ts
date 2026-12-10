@@ -218,6 +218,33 @@ describe('AuthStore session matching', () => {
       expect(auth.offlineDeadline()).toBeNull();
     });
   });
+  describe('canViewSituationRoom (T-17)', () => {
+    it('allows a QR session only when its token carries the Leitstelle claim', () => {
+      const auth = TestBed.inject(AuthStore);
+
+      auth.setResponderSession({
+        token: jwtWithPayload({ qr_leitstelle: 'true' }),
+        tokenType: 'qr',
+      });
+      expect(auth.canViewSituationRoom()).toBe(true);
+
+      auth.setResponderSession({ token: jwtWithPayload({}), tokenType: 'qr' });
+      expect(auth.canViewSituationRoom()).toBe(false);
+    });
+
+    it('keeps the previous access for user, Leitstelle and admin sessions', () => {
+      const auth = TestBed.inject(AuthStore);
+
+      auth.setResponderSession({ token: jwtWithPayload({}), tokenType: 'user' });
+      expect(auth.canViewSituationRoom()).toBe(true);
+
+      auth.setAdminSession({ token: jwtWithPayload({}), tokenType: 'leitstelle' });
+      expect(auth.canViewSituationRoom()).toBe(true);
+
+      auth.setAdminSession({ token: jwtWithPayload({}), tokenType: 'admin' });
+      expect(auth.canViewSituationRoom()).toBe(true);
+    });
+  });
 });
 
 function jwtWithExpiry(expiresAt: number): string {

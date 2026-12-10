@@ -9,6 +9,7 @@ public static class AuthPolicies
     public const string LeitstelleOrAdmin = nameof(LeitstelleOrAdmin);
     public const string AuthenticatedUser = nameof(AuthenticatedUser);
     public const string TriageWrite = nameof(TriageWrite);
+    public const string LagebildRead = nameof(LagebildRead);
 
     public static void AddAmbulanzsystemPolicies(this AuthorizationOptions options)
     {
@@ -26,6 +27,15 @@ public static class AuthPolicies
 
         options.AddPolicy(TriageWrite, p => p
             .RequireClaim(TokenTypes.ClaimType, TokenTypes.Admin, TokenTypes.Leitstelle, TokenTypes.User, TokenTypes.Qr)
+            .RequireAssertion(PasswordChangeGateAllows));
+
+        // Lagebild (situation room): scene-wide patient list, teams and the realtime hub. Open to
+        // every human account as before, but to QR sessions only when their login code is marked
+        // "Leitstelle" (T-17). Triage, intake and protocol endpoints stay on TriageWrite.
+        options.AddPolicy(LagebildRead, p => p
+            .RequireClaim(TokenTypes.ClaimType, TokenTypes.Admin, TokenTypes.Leitstelle, TokenTypes.User, TokenTypes.Qr)
+            .RequireAssertion(ctx => ctx.User.TokenType() != TokenTypes.Qr
+                || ctx.User.HasClaim(TokenTypes.QrLeitstelleClaimType, "true"))
             .RequireAssertion(PasswordChangeGateAllows));
 
         // Several controllers use a bare [Authorize] (no Policy=) which routes through
