@@ -1,4 +1,4 @@
-import { Component, input, output } from '@angular/core';
+import { Component, computed, input, output } from '@angular/core';
 import {
   BODY_VIEW_BOXES,
   bodyRegionsFor,
@@ -139,30 +139,31 @@ import {
       width: min(100%, 25rem);
       max-height: 70vh;
       margin: 0 auto;
-      background: white;
+      background: var(--region-background, white);
     }
     g {
-      fill: #808080;
-      stroke: black;
+      fill: var(--region-fill, #808080);
+      stroke: var(--region-stroke, black);
       stroke-width: 1;
       cursor: pointer;
     }
     g.marked {
-      fill: #b3261e;
+      fill: var(--region-marked, #b3261e);
     }
     g.unrecorded {
-      fill: #f0f0f0;
+      fill: var(--region-unrecorded, #f0f0f0);
       stroke-dasharray: 1.5 1;
     }
     g:focus {
       outline: none;
-      stroke: #005fcc;
+      stroke: var(--region-focus, #005fcc);
       stroke-width: 2;
     }
     details button {
       display: block;
       margin: 0.25rem 0;
       width: 100%;
+      min-height: 2.75rem;
       text-align: left;
     }
     aside {
@@ -178,8 +179,8 @@ export class BodyRegionMap {
   readonly showLegacy = input(true);
   readonly selected = output<BodyRegionKey>();
   protected readonly viewBoxes = BODY_VIEW_BOXES;
-  protected regions = () => bodyRegionsFor(this.view());
-  protected legacy = () => legacyBodyParts(this.parts());
+  protected readonly regions = computed(() => bodyRegionsFor(this.view()));
+  protected readonly legacy = computed(() => legacyBodyParts(this.parts()));
   protected recorded = (key: string) => Object.hasOwn(this.parts(), key);
   protected marked = (key: string) => Boolean(this.parts()[key]);
 }

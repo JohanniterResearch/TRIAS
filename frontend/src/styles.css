@@ -469,42 +469,6 @@ label.check-row {
   padding: 0.75rem;
 }
 
-.body-region-map {
-  aspect-ratio: 240 / 560;
-  background: #ffffff;
-  border: 1px solid #aab4c0;
-  margin: 0 auto;
-  max-height: 70vh;
-  position: relative;
-  width: min(100%, 30rem);
-}
-
-.body-region-map svg {
-  fill: #e4e7eb;
-  height: 100%;
-  stroke: #52606d;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 9;
-  width: 100%;
-}
-
-.body-region-map button {
-  background: #ffffff;
-  border: 2px solid #52606d;
-  border-radius: 50%;
-  min-height: 2.75rem;
-  padding: 0;
-  position: absolute;
-  transform: translate(-50%, -50%);
-  width: 2.75rem;
-}
-
-.body-region-map button.marked {
-  background: #b3261e;
-  color: #ffffff;
-}
-
 .visually-hidden {
   clip: rect(0 0 0 0);
   clip-path: inset(50%);
@@ -1442,7 +1406,6 @@ label.check-row {
     .choice-grid button,
     .selected-panel,
     .flag-grid label,
-    .body-region-map,
     .protocol-toolbar,
     .patient-panel,
     .team-panel,
@@ -1493,19 +1456,13 @@ label.check-row {
   outline-color: #93c5fd;
 }
 
-:root.theme-dark .body-region-map svg {
-  fill: #64788b;
-  stroke: #f8fafc;
-}
-
-:root.theme-dark .body-region-map button {
-  background: #102a43;
-  border-color: #93c5fd;
-  color: #f8fafc;
-}
-
-:root.theme-dark .body-region-map button.marked {
-  background: #8c1d18;
+:root.theme-dark app-body-region-map {
+  --region-background: var(--app-surface);
+  --region-fill: #64788b;
+  --region-stroke: #f8fafc;
+  --region-marked: #8c1d18;
+  --region-unrecorded: var(--app-surface);
+  --region-focus: #93c5fd;
 }
 
 :root.theme-dark .triage-colors .rot,
