@@ -666,6 +666,9 @@ export class AdminDashboard {
   protected readonly managedPatientSuggestions = signal<AdminPatient[]>([]);
   protected readonly managedPatient = signal<AdminPatient | null>(null);
   protected readonly managedPatientDetails = signal<AdminPatientDetails | null>(null);
+  // Loaded value of each region edited since. Only differences are saved, so a marking a responder
+  // made while the details were open is not written back.
+  private readonly bodyPartsBeforeEdit = new Map<string, number | undefined>();
   protected readonly triageColors = TRIAGE_COLORS;
   protected readonly bodySides = [
     { key: 'front', label: 'Körper vorne' },
@@ -1082,6 +1085,7 @@ export class AdminDashboard {
       this.api.adminPatientDetails(patient.editReference),
       'Patientendaten konnten nicht geladen werden.',
       (details) => {
+        this.bodyPartsBeforeEdit.clear();
         this.managedPatientDetails.set(details);
         this.managedBodyPartsForm.reset({ correctionReason: '' });
         this.managedQrForm.reset({ qrReference: '' });
@@ -1093,6 +1097,7 @@ export class AdminDashboard {
   }
 
   protected closeManagedPatientDetails(): void {
+    this.bodyPartsBeforeEdit.clear();
     this.managedPatientDetails.set(null);
     this.protocolSummaryOpen.set(false);
     this.oneTimeQrToken.set(null);
@@ -1103,11 +1108,14 @@ export class AdminDashboard {
   }
 
   protected setManagedBodyPart(key: string, selected: boolean): void {
-    this.managedPatientDetails.update((details) =>
-      details
-        ? { ...details, bodyParts: { ...details.bodyParts, [key]: selected ? 1 : 0 } }
-        : details,
-    );
+    const details = this.managedPatientDetails();
+    if (!details) return;
+    if (!this.bodyPartsBeforeEdit.has(key))
+      this.bodyPartsBeforeEdit.set(key, details.bodyParts[key]);
+    this.managedPatientDetails.set({
+      ...details,
+      bodyParts: { ...details.bodyParts, [key]: selected ? 1 : 0 },
+    });
   }
 
   protected saveManagedBodyParts(): void {
@@ -1117,11 +1125,17 @@ export class AdminDashboard {
     const correctionReason = this.managedBodyPartsForm.controls.correctionReason.value;
     this.call(
       this.api.updateAdminPatientBodyParts(patient.editReference, {
-        bodyParts: canonicalBodyParts(details.bodyParts),
+        bodyParts: Object.fromEntries(
+          Object.entries(canonicalBodyParts(details.bodyParts)).filter(
+            ([key, value]) =>
+              this.bodyPartsBeforeEdit.has(key) && this.bodyPartsBeforeEdit.get(key) !== value,
+          ),
+        ),
         ...(correctionReason ? { correctionReason } : {}),
       }),
       'Körperkarte konnte nicht korrigiert werden.',
       (updated) => {
+        this.bodyPartsBeforeEdit.clear();
         this.managedPatientDetails.set(updated);
         this.managedBodyPartsForm.reset({ correctionReason: '' });
       },
