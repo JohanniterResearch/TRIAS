@@ -129,6 +129,10 @@ type AdminPatientDetails = components['schemas']['AdminPatientDetails'];
               Gültig ab Login (Stunden)
               <input formControlName="expiresInHours" type="number" />
             </label>
+            <label class="check-row">
+              <input formControlName="isLeitstelle" type="checkbox" />
+              Leitstelle (Lagebild sichtbar)
+            </label>
             <span class="disabled-submit" [title]="loginQrDisabledReason()">
               <button type="submit" [disabled]="busy() || loginQrForm.invalid">Generieren</button>
             </span>
@@ -689,7 +693,7 @@ export class AdminDashboard {
   protected readonly loginQrPreviewItems = computed<QrPreviewItem[]>(() =>
     this.loginQrCodes().map((code) => ({
       token: code.qrToken,
-      label: `Responder QR · Event ${code.eventSceneId}`,
+      label: loginQrCaption(code),
     })),
   );
   protected readonly patientQrPreviewItems = computed<QrPreviewItem[]>(() =>
@@ -713,6 +717,7 @@ export class AdminDashboard {
     eventSceneId: [null as number | null, Validators.required],
     number: [10, [Validators.required, Validators.min(1), Validators.max(500)]],
     expiresInHours: [12, [Validators.required, Validators.min(1)]],
+    isLeitstelle: [false],
   });
 
   protected readonly patientQrForm = this.fb.group({
@@ -837,6 +842,7 @@ export class AdminDashboard {
         eventSceneId: Number(raw.eventSceneId),
         number: raw.number,
         expiresInHours: raw.expiresInHours,
+        isLeitstelle: raw.isLeitstelle,
       }),
       'Responder QR Codes konnten nicht generiert werden.',
       (codes) => this.loginQrCodes.set(codes),
@@ -1333,7 +1339,7 @@ export class AdminDashboard {
     this.printQrCodes(
       this.loginQrCodes().map((code) => ({
         token: code.qrToken,
-        caption: `Responder QR · Event ${code.eventSceneId}`,
+        caption: loginQrCaption(code),
       })),
     );
   }
@@ -1485,4 +1491,10 @@ function searchOrFilterRequired(control: AbstractControl): { searchRequired: tru
 
 function toLocalInput(value?: string | null): string {
   return value ? value.slice(0, 16) : '';
+}
+
+// T-17: the "Leitstelle" marking must be visible in the list/preview and on the printout, so a
+// code that opens the Lagebild cannot be handed out by mistake.
+export function loginQrCaption(code: LoginQrCode): string {
+  return `Responder QR · Event ${code.eventSceneId}${code.isLeitstelle ? ' · Leitstelle' : ''}`;
 }

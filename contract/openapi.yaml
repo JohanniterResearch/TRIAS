@@ -308,7 +308,7 @@ paths:
       tags: [admin]
       operationId: updateAdminPatient
       description: Applies an administrative clinical correction with an audit reason where required.
-      parameters: [{ $ref: "#/components/parameters/adminPatientReferencePath" }]
+      parameters: [{ $ref: "#/components/parameters/adminPatientReferencePath" }, { $ref: "#/components/parameters/patientWriteKey" }]
       requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
       responses:
         "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/AdminPatient" } } } }
@@ -327,11 +327,13 @@ paths:
       tags: [admin]
       operationId: updateAdminPatientBodyParts
       description: Replaces the complete validated canonical body-map state as an administrative clinical correction.
-      parameters: [{ $ref: "#/components/parameters/adminPatientReferencePath" }]
+      parameters: [{ $ref: "#/components/parameters/adminPatientReferencePath" }, { $ref: "#/components/parameters/patientWriteKey" }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminBodyPartsUpdate" } } } }
       responses:
         "200": { description: Updated detailed record, content: { application/json: { schema: { $ref: "#/components/schemas/AdminPatientDetails" } } } }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { description: Idempotency-Key reused with different order contents. }
+
   /api/admin/patient-qr-codes/available:
     get:
       tags: [admin]
@@ -347,7 +349,7 @@ paths:
       tags: [admin]
       operationId: assignAdminPatientQrCode
       description: Atomically assigns either an unused opaque QR reference or a new QR code. A newly generated token is returned only for one-time printing.
-      parameters: [{ $ref: "#/components/parameters/adminPatientReferencePath" }]
+      parameters: [{ $ref: "#/components/parameters/adminPatientReferencePath" }, { $ref: "#/components/parameters/patientWriteKey" }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AssignAdminPatientQrCode" } } } }
       responses:
         "200": { description: Assigned, content: { application/json: { schema: { $ref: "#/components/schemas/AssignAdminPatientQrCodeResponse" } } } }
@@ -463,6 +465,7 @@ paths:
                 number: { type: integer, minimum: 1, maximum: 500 }
                 eventSceneId: { type: integer, description: Top-level scene (event) the codes grant access to. }
                 expiresInHours: { type: number, default: 12, description: Access window from first login (FR-AUTH-08). }
+                isLeitstelle: { type: boolean, default: false, description: Marks the codes as "Leitstelle" - only their QR sessions may open the Lagebild. Fixed at generation. }
       responses:
         "201":
           description: Generated codes.
@@ -685,7 +688,7 @@ paths:
       tags: [teams]
       operationId: listTeams
       description: Lists the coordination teams assigned to the requested operation scene.
-      summary: List teams for a scene. Policy TriageWrite.
+      summary: List teams for a scene. Policy LagebildRead (QR sessions only with a Leitstelle-marked login code).
       parameters:
         - name: operationSceneId
           in: query
@@ -709,8 +712,8 @@ paths:
         Updates the supplied coordination fields for the identified team. Team coordination is
         online-only in V1: requests carry no client timestamp, disjoint fields are updated
         independently, and concurrent writes to the same field use database-arrival order.
-      summary: Update any subset of optional coordination fields (FR-TEAM-07 — every field independently optional/clearable). Policy TriageWrite.
-      parameters: [{ $ref: "#/components/parameters/idPath" }]
+      summary: Update any subset of optional coordination fields (FR-TEAM-07 — every field independently optional/clearable). Policy LagebildRead (QR sessions only with a Leitstelle-marked login code).
+      parameters: [{ $ref: "#/components/parameters/idPath" }, { $ref: "#/components/parameters/patientWriteKey" }]
       requestBody:
         required: true
         content:
@@ -735,12 +738,14 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
 
   # ----------------------------------------------------------- persons
+        "409": { description: Idempotency-Key reused with different order contents. }
+
   /api/persons:
     get:
       tags: [persons]
       operationId: listPersons
       description: Lists patients linked to the requested visible operation scene and records the read in the audit log.
-      summary: List patients linked to a scene (situation room + patient overview). Policy TriageWrite. Every request is read-audit-logged (D7).
+      summary: List patients linked to a scene (situation room + patient overview). Policy LagebildRead (QR sessions only with a Leitstelle-marked login code). Every request is read-audit-logged (D7).
       parameters:
         - name: operationSceneId
           in: query
@@ -766,6 +771,8 @@ paths:
         fully-seeded Body, binds code, links scene (201). Bound -> returns existing
         patient, refreshes scene link (200). Concurrency-safe (row lock) — parallel
         scans of the same code yield the same patient. Online-only. Policy TriageWrite.
+      parameters:
+        - { $ref: "#/components/parameters/patientWriteKey" }
       requestBody:
         required: true
         content:
@@ -789,6 +796,8 @@ paths:
               schema: { $ref: "#/components/schemas/VerifyQrResult" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { description: Unknown QR token — rejected (UC-04). }
+
+        "409": { description: Idempotency-Key reused with different order contents. }
 
   /api/persons/manual:
     post:
@@ -824,6 +833,8 @@ paths:
               schema: { $ref: "#/components/schemas/Patient" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+
+        "409": { description: clientGeneratedId reused with different creation contents. Historical patients without a recorded creation checksum retain legacy replay behavior. }
   /api/persons/{id}/update-triage-color:
     post:
       tags: [persons]
@@ -886,7 +897,7 @@ paths:
       operationId: updatePatientRespiration
       description: Updates the patient's breathing-sufficient flag and publishes the resulting patient state.
       summary: Set the breathing-sufficient flag. Publishes realtime update. Policy TriageWrite.
-      parameters: [{ $ref: "#/components/parameters/idPath" }]
+      parameters: [{ $ref: "#/components/parameters/idPath" }, { $ref: "#/components/parameters/patientWriteKey" }]
       requestBody:
         required: true
         content:
@@ -907,6 +918,8 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+        "409": { description: Idempotency-Key reused with different order contents. }
 
   /api/persons/{id}/location:
     post:
@@ -964,7 +977,7 @@ paths:
       operationId: reassignPatientQrCode
       description: Replaces the patient's current QR binding with the supplied unbound patient QR token.
       summary: Unbind the patient's current QR code and bind the given UNBOUND code (mis-attached tag correction, FR-QR-07). Policy TriageWrite.
-      parameters: [{ $ref: "#/components/parameters/idPath" }]
+      parameters: [{ $ref: "#/components/parameters/idPath" }, { $ref: "#/components/parameters/patientWriteKey" }]
       requestBody:
         required: true
         content:
@@ -1094,7 +1107,7 @@ paths:
         authorized patients; a named responder may export only a patient they own.
         Anonymous QR sessions and cross-owner responders receive 403, with no archive
         or success audit created.
-      parameters: [{ $ref: "#/components/parameters/patientIdPath" }]
+      parameters: [{ $ref: "#/components/parameters/patientIdPath" }, { $ref: "#/components/parameters/patientWriteKey" }]
       responses:
         "200":
           description: Export document.
@@ -1106,6 +1119,8 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
 
   # -------------------------------------------------------- body parts
+
+        "409": { description: Idempotency-Key reused with different order contents. }
   /api/body-parts:
     get:
       tags: [body-parts]
@@ -1133,7 +1148,18 @@ paths:
         Exact previously processed legacy orders are recognized before rejecting retired keys; new orders for retired keys return 400 without effects.
         With Idempotency-Key, a repeated order for the same patient returns the current marker state
         without another write, audit or notification. Reusing the key with a different order returns 409.
-        Without the header, existing behavior is retained.
+        Without the header, duplicate detection is not performed.
+        clientUpdatedAt is compared per patient and canonical region: a strictly older order is
+        ignored, including when the stored value is zero. A newer order advances the region time
+        even if its value is unchanged. Equal timestamps retain arrival-order behavior. Orders
+        without a timestamp retain unconditional assignment and do not change the region time.
+        Future device times are clamped to server time for comparison and region-time storage; the original timestamp remains part of the idempotency checksum and audit request. Retain the original timestamp and key on retry.
+        A stale order completes with HTTP 200 and writeResult.outcome=rejected,
+        conflictReason=older_edit, the affected bodyPartId and its current serverValue (including 0).
+        Its decision is persisted with the key: retries keep that decision but return the current
+        region value, even after later writes. writeResult is absent/null for reads and retries of
+        historical orders whose decision was not recorded. HTTP 409 remains reserved for key reuse
+        with different order contents.
       summary: Toggle one region's marker. bodyPartId validated against the canonical key list. Publishes realtime update. Policy TriageWrite.
       parameters:
         - name: Idempotency-Key
@@ -1156,6 +1182,7 @@ paths:
                 idpatient: { type: integer }
                 bodyPartId: { $ref: "#/components/schemas/BodyRegionKey" }
                 isClicked: { type: boolean }
+                clientUpdatedAt: { type: string, format: date-time, description: UTC edit time captured at the user action before the first send; optional for legacy orders. }
       responses:
         "200":
           description: Updated full body state.
@@ -1268,6 +1295,13 @@ components:
       bearerFormat: JWT
 
   parameters:
+    patientWriteKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Stable non-empty UUID per new user action, scoped to operation and target. Keep key and body on retry. Matching replays return the original result (creation replays use 200) without effects; changed contents return 409. Current access is checked on every replay. Without a key no reliable duplicate protection is possible.
+      schema: { type: string, format: uuid, pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' }
+
     idPath:
       name: id
       in: path
@@ -1469,7 +1503,7 @@ components:
 
     LoginQrCode:
       type: object
-      required: [id, qrToken, eventSceneId, createdAt]
+      required: [id, qrToken, eventSceneId, createdAt, isLeitstelle]
       properties:
         id: { type: integer }
         qrToken: { type: string }
@@ -1479,6 +1513,7 @@ components:
         expiresInHours: { type: number }
         revokedAt: { type: [string, "null"], format: date-time }
         createdAt: { type: string, format: date-time }
+        isLeitstelle: { type: boolean, description: QR sessions of this code may open the Lagebild (situation room, teams, realtime hub). }
 
     OperationScene:
       type: object
@@ -1524,6 +1559,10 @@ components:
       type: object
       required: [id, operationSceneId, createdAt, updatedAt]
       properties:
+        fieldResults:
+          type: [array, "null"]
+          description: Original per-field decisions with current server values. Null for historical receipts without recorded decisions.
+          items: { $ref: "#/components/schemas/FieldWriteResult" }
         id: { type: integer }
         humanReadableId: { type: [string, "null"], description: Set for manually created patients; no patient-identifying content (FR-PAT-07). }
         clientGeneratedId: { type: [string, "null"], format: uuid }
@@ -1580,11 +1619,37 @@ components:
           description: New cards contain the 59 keys in contract/body-regions.json. Historical cards may be sparse and retain unknown legacy keys verbatim. Missing keys mean not recorded; 0 = unmarked, non-zero = marked. A zero value is not a confirmed negative finding.
           additionalProperties: { type: integer }
         updatedAt: { type: string, format: date-time }
+        writeResult:
+          oneOf:
+            - $ref: "#/components/schemas/BodyPartWriteResult"
+            - type: "null"
+
+    FieldWriteResult:
+      type: object
+      required: [field, outcome, conflictReason, serverValue]
+      properties:
+        field: { type: string, description: Patient field key or protocol leaf path; location is one aggregate. }
+        outcome: { type: string, enum: [applied, rejected] }
+        conflictReason: { type: [string, "null"], enum: [older_edit, null] }
+        serverValue: { description: Current JSON value at response time including false, zero and null; refreshed on replay. }
+
+    BodyPartWriteResult:
+      type: object
+      required: [outcome, conflictReason, bodyPartId, serverValue]
+      properties:
+        outcome: { type: string, enum: [applied, rejected] }
+        conflictReason: { type: [string, "null"], enum: [older_edit, null], description: older_edit for a rejected order; null when applied. }
+        bodyPartId: { type: string, description: A canonical key from contract/body-regions.json. }
+        serverValue: { type: integer, enum: [0, 1], description: Current region value at response time, including on replay. }
 
     ProtokollRecord:
       type: object
       required: [patientId, status, formState, updatedAt]
       properties:
+        fieldResults:
+          type: [array, "null"]
+          description: Original per-field decisions with current server values. Null for historical receipts without recorded decisions.
+          items: { $ref: "#/components/schemas/FieldWriteResult" }
         patientId: { type: integer }
         status: { type: string, enum: [draft, finalized] }
         formState:
@@ -1644,3 +1709,4 @@ components:
         before: { type: [string, "null"], description: JSON-encoded value before the action, or null when no prior value applies. }
         after: { type: [string, "null"], description: JSON-encoded value after the action, or null when no resulting value applies. }
         reason: { type: [string, "null"], description: Required justification for an administrative clinical correction. }
+        writeDetails: { type: [string, "null"], description: JSON-encoded per-field requested/stored/result values and edit times plus writeId and decision. Unknown edit times remain null. }

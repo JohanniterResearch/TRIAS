@@ -20,6 +20,10 @@ export const bodyRegionsFor = (view: BodyView) =>
   BODY_REGIONS.filter((region) => region.view === view).sort((a, b) => a.order - b.order);
 export const bodyRegionLabel = (key: string) =>
   BODY_REGIONS.find((region) => region.id === key)?.label ?? key.replaceAll('_', ' ');
+// Retired keys are not in the catalog but can still come back with a replayed older order.
+export const bodyRegionView = (key: string): BodyView =>
+  BODY_REGIONS.find((region) => region.id === key)?.view ??
+  (key.endsWith('_hinten') ? 'back' : 'front');
 export const legacyBodyParts = (parts: Record<string, number>) =>
   Object.entries(parts).filter(([key]) => !isBodyRegionKey(key));
 export const canonicalBodyParts = (parts: Record<string, number>) =>

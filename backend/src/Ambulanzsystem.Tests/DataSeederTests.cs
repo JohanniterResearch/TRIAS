@@ -183,8 +183,6 @@ public class DataSeederTests : IAsyncLifetime
         db.AuditLogs.Add(new AuditLog { ActorRole = "test", Action = "write", EntityType = "body",
             PatientId = bodies[0].PatientId, ChangedFieldsJson = "[\"bauch_vorne\"]" });
         await db.SaveChangesAsync();
-        // Simulates the separate PR's optional ledger without changing this branch's model.
-        await db.Database.ExecuteSqlRawAsync("ALTER TABLE bodies ADD COLUMN region_timestamps_json jsonb");
         var oldTimes = "{\"kopf_vorne\":\"2026-09-01T00:00:00Z\",\"bauch_vorne\":\"2026-08-01T00:00:00Z\"}";
         await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE bodies SET region_timestamps_json = {oldTimes}::jsonb");
         var cs = db.Database.GetConnectionString()!;
