@@ -41,10 +41,13 @@ führen zum Abbruch; weitere Patienten in derselben Szene werden nicht geändert
   Markierung ungleich 0 wird abgebrochen, statt Namen ähnlich zuzuordnen.
 - Dies ist ein neuer synthetischer Testzustand, keine klinisch belegte Übersetzung
   historischer Körperseiten. Es gibt keine pauschale Seitenvertauschung.
-- Ein optionales `region_timestamps_json` wird im Plan gesichert. Zeiten
-  unverändert übernommener Schlüssel bleiben erhalten; Zeiten entfernter alter
-  Schlüssel werden nur in diesem synthetischen Zustand entfernt. Neue Schlüssel
-  erhalten keine erfundenen Zeiten. Fehlt die Spalte, wird sie nicht angelegt.
+- `region_timestamps_json` wird im Plan gesichert. Zeiten unverändert
+  übernommener Schlüssel bleiben erhalten; Zeiten entfernter alter Schlüssel
+  werden nur in diesem synthetischen Zustand entfernt. Neue Schlüssel erhalten
+  keine erfundenen Zeiten.
+- Bricht der Start der Anwendung mit „Upgrade stopped“ ab, stellt dieses Werkzeug
+  die belegten Demo-Karten um, danach läuft das Upgrade durch. Andere Karten
+  mit alten Seitenmarkierungen stellt es nicht um.
 - `created_at`, `updated_at`, Patienten-/Szenendaten, Audit und sämtliche
   Idempotenz-Belege werden nicht geändert. Änderungen erfolgen gemeinsam in
   einer Transaktion und unter Zeilensperren. Geänderte Planbasis führt zum Abbruch.
