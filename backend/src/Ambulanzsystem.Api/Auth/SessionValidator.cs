@@ -25,6 +25,7 @@ public class SessionValidator(AppDbContext db, IHostEnvironment environment, ICo
             return code is not null && code.RevokedAt is null
                 && (code.ExpiresAt is null || code.ExpiresAt > DateTime.UtcNow)
                 && code.EventSceneId == principal.EventSceneId()
+                && code.IsLeitstelle == principal.HasClaim(TokenTypes.QrLeitstelleClaimType, "true")
                 ? SessionValidity.Valid : SessionValidity.Invalid;
         }
 

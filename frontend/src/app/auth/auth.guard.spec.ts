@@ -16,6 +16,7 @@ describe('route guard failure modes', () => {
     sessionIdentity: vi.fn(),
     sessionMatches: vi.fn(() => true),
     markExpired: vi.fn(),
+    markVerified: vi.fn(),
   };
   const api = { validateToken: vi.fn() };
   const router = { createUrlTree: vi.fn((parts: string[]) => ({ redirect: parts[0] })) };
@@ -408,6 +409,62 @@ describe('route guard failure modes', () => {
     expect(await run(guard, '/admin')).toEqual({ redirect: '/admin/login' });
     expect(api.validateToken).not.toHaveBeenCalled();
   });
+
+  describe('situation room Leitstelle marking (T-17)', () => {
+    const situationGuard = () =>
+      routes.find((route) => route.path === 'situation-room')!.canActivate![1] as CanActivateFn;
+
+    it('redirects an ordinary QR session to its home route', async () => {
+      auth.activeSession.mockReturnValue({ tokenType: 'qr' });
+      auth.canViewSituationRoom = vi.fn(() => false);
+
+      expect(await run(situationGuard(), '/situation-room')).toEqual({
+        redirect: '/role-selection',
+      });
+    });
+
+    it('lets a QR session marked Leitstelle through', async () => {
+      auth.activeSession.mockReturnValue({ tokenType: 'qr' });
+      auth.canViewSituationRoom = vi.fn(() => true);
+
+      expect(await run(situationGuard(), '/situation-room')).toBe(true);
+    });
+  });
+
+  it.each(['admin', 'leitstelle'] as const)(
+    'settles an offline %s redirect on its login page without expiring the journal owner',
+    async (tokenType) => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      const session = { tokenType };
+      auth.activeSession.mockReturnValue(session);
+      const path = tokenType === 'admin' ? 'admin' : 'teams';
+      const protectedGuard = routes.find((route) => route.path === path)!
+        .canActivate![0] as CanActivateFn;
+      const loginGuard = routes.find((route) => route.path === 'admin/login')!
+        .canActivate![0] as CanActivateFn;
+
+      expect(await run(protectedGuard, `/${path}`)).toEqual({ redirect: '/admin/login' });
+      expect(await run(loginGuard, '/admin/login')).toBe(true);
+      expect(await run(loginGuard, '/login')).toEqual({ redirect: '/admin/login' });
+      expect(auth.activeSession()).toBe(session);
+      expect(auth.markExpired).not.toHaveBeenCalled();
+      expect(api.validateToken).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['admin', 'leitstelle'] as const)(
+    'keeps the online %s login redirect to its protected home',
+    async (tokenType) => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+      auth.activeSession.mockReturnValue({ tokenType });
+      const loginGuard = routes.find((route) => route.path === 'admin/login')!
+        .canActivate![0] as CanActivateFn;
+
+      expect(await run(loginGuard, '/admin/login')).toEqual({
+        redirect: tokenType === 'admin' ? '/admin' : '/teams',
+      });
+    },
+  );
 });
 
 async function run(guard: CanActivateFn, url: string): Promise<unknown> {

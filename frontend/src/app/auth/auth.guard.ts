@@ -58,6 +58,7 @@ export function requireSession(
               sessionStillOwned() &&
               validationResult(auth, requirement, result.role as TokenType | undefined)
             ) {
+              auth.markVerified();
               sync.clearValidationDegraded();
             }
           },
@@ -101,7 +102,13 @@ export function requireSession(
                 return router.createUrlTree([loginRoute(requirement, activeType)]);
               }
               sync.clearValidationDegraded();
-              return validationResult(auth, requirement, result.role as TokenType | undefined);
+              const allowed = validationResult(
+                auth,
+                requirement,
+                result.role as TokenType | undefined,
+              );
+              if (allowed) auth.markVerified();
+              return allowed;
             }),
           );
     return validate().pipe(
@@ -141,6 +148,18 @@ export function requireSession(
   };
 }
 
+// T-17: keeps ordinary QR sessions out of the Lagebild even via a typed or bookmarked URL.
+// Runs after requireSession, so an active session is already established here.
+export const requireSituationRoomAccess: CanActivateFn = () => {
+  const auth = inject(AuthStore);
+  const router = inject(Router);
+  if (auth.canViewSituationRoom()) return true;
+  const session = auth.activeSession();
+  return router.createUrlTree([
+    session ? homeRouteForToken(session.tokenType, session.requiresPasswordChange) : '/login',
+  ]);
+};
+
 export const guestOnly: CanActivateFn = (_route, state) => {
   const auth = inject(AuthStore);
   const router = inject(Router);
@@ -152,6 +171,11 @@ export const guestOnly: CanActivateFn = (_route, state) => {
     session.tokenType === 'admin' || session.tokenType === 'leitstelle' ? '/admin/login' : '/login';
   if (session.expired || !auth.sessionMatches(session, 'authenticated')) {
     if (!session.expired) auth.markExpired();
+    return state.url === requiredLogin ? true : router.createUrlTree([requiredLogin]);
+  }
+  // Administrative workspaces require online validation. Settle on login while offline
+  // instead of redirecting back into their guard; retain the session for journal replay.
+  if (!navigator.onLine && (session.tokenType === 'admin' || session.tokenType === 'leitstelle')) {
     return state.url === requiredLogin ? true : router.createUrlTree([requiredLogin]);
   }
   return router.createUrlTree([

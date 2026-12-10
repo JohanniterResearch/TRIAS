@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { apiErrorMessage, ApiClient } from '../../api/api-client';
 import type { components } from '../../api/openapi-types';
 import { MyAccess } from '../../auth/components/my-access';
+import { AuthStore } from '../../auth/auth.store';
 import { ResponderStateStore } from '../services/responder-state';
 
 type OperationScene = components['schemas']['OperationScene'];
@@ -40,7 +41,9 @@ type OperationScene = components['schemas']['OperationScene'];
           <strong>Ausgewählt: {{ scene.name }}</strong>
           <div class="row-actions">
             <a routerLink="/scan-patient">Patient aufnehmen</a>
-            <a routerLink="/situation-room">Lagebild</a>
+            @if (auth.canViewSituationRoom()) {
+              <a routerLink="/situation-room">Lagebild</a>
+            }
           </div>
         </section>
       }
@@ -49,6 +52,7 @@ type OperationScene = components['schemas']['OperationScene'];
 })
 export class RoleSelectionPage {
   protected readonly state = inject(ResponderStateStore);
+  protected readonly auth = inject(AuthStore);
   protected readonly scenes = signal<OperationScene[]>([]);
   protected readonly busy = signal(false);
   protected readonly error = signal('');

@@ -77,15 +77,7 @@ public class ExternalStringMigrationTests : IAsyncLifetime
         db.Teams.Add(team);
         await db.SaveChangesAsync();
 
-        await using var cmd = db.Database.GetDbConnection().CreateCommand();
-        cmd.CommandText = "INSERT INTO patients (operation_scene_id, created_at, updated_at) VALUES (@sceneId, now(), now()) RETURNING id";
-        var param = cmd.CreateParameter();
-        param.ParameterName = "sceneId";
-        param.Value = scene.Id;
-        cmd.Parameters.Add(param);
-        if (cmd.Connection!.State != System.Data.ConnectionState.Open)
-            await cmd.Connection.OpenAsync();
-        var patientId = (int)(await cmd.ExecuteScalarAsync())!;
+        var patientId = await LegacyPatientRow.InsertAsync(db, scene.Id);
 
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE teams SET status = repeat('s', 33), name = repeat('n', 256), " +
@@ -174,15 +166,7 @@ public class ExternalStringMigrationTests : IAsyncLifetime
         db.Teams.Add(team);
         await db.SaveChangesAsync();
 
-        await using var insertCmd = db.Database.GetDbConnection().CreateCommand();
-        insertCmd.CommandText = "INSERT INTO patients (operation_scene_id, created_at, updated_at) VALUES (@sceneId, now(), now()) RETURNING id";
-        var param = insertCmd.CreateParameter();
-        param.ParameterName = "sceneId";
-        param.Value = scene.Id;
-        insertCmd.Parameters.Add(param);
-        if (insertCmd.Connection!.State != System.Data.ConnectionState.Open)
-            await insertCmd.Connection.OpenAsync();
-        var patientId = (int)(await insertCmd.ExecuteScalarAsync())!;
+        var patientId = await LegacyPatientRow.InsertAsync(db, scene.Id);
 
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE teams SET status = repeat('s', 32), name = repeat('n', 255), " +

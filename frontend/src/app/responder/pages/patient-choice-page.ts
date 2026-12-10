@@ -1,10 +1,11 @@
+import { PatientWriteAction } from '../../shared/patient-write-action';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { apiErrorMessage, ApiClient } from '../../api/api-client';
 import { MyAccess } from '../../auth/components/my-access';
-import { QrScanner } from '../../shared/qr-scanner';
+import { normalizeScannedQrCode, QrScanner } from '../../shared/qr-scanner';
 import { ResponderStateStore } from '../services/responder-state';
 
 @Component({
@@ -66,6 +67,7 @@ export class PatientChoicePage {
     qrCode: ['', [Validators.required, Validators.maxLength(128)]],
   });
 
+  private readonly writeAction = new PatientWriteAction();
   private readonly api = inject(ApiClient);
   private readonly route = inject(ActivatedRoute);
 
@@ -87,11 +89,15 @@ export class PatientChoicePage {
   }
 
   protected reassignQr(qrCode = this.reassignForm.controls.qrCode.value): void {
+    if (this.busy()) return;
+    const body = { qr_code: normalizeScannedQrCode(qrCode) };
+    const writeId = this.writeAction.key([this.patientId(), body]);
     this.busy.set(true);
     this.error.set('');
     this.message.set('');
-    this.api.reassignPatientQrCode(this.patientId(), { qr_code: qrCode.trim() }).subscribe({
+    this.api.reassignPatientQrCode(this.patientId(), body, writeId).subscribe({
       next: (patient) => {
+        this.writeAction.complete();
         this.state.setPatient(patient);
         this.busy.set(false);
         this.message.set('QR Code wurde ersetzt.');

@@ -32,10 +32,11 @@ public class SceneAccessRestTests(WebApplicationFactory<Program> factory) : ICla
     }
 
     // A QR session (TokenTypes.Qr) is scoped to eventSceneId per SceneAccess: allowed for
-    // eventSceneId itself and its direct children, forbidden everywhere else.
-    private async Task<HttpClient> QrSessionClientAsync(HttpClient admin, int eventSceneId)
+    // eventSceneId itself and its direct children, forbidden everywhere else. Lagebild endpoints
+    // (scene patient list, teams) additionally need a code marked "Leitstelle" (T-17).
+    private async Task<HttpClient> QrSessionClientAsync(HttpClient admin, int eventSceneId, bool isLeitstelle = false)
     {
-        var genRes = await admin.PostAsJsonAsync("/api/login-qr-codes/generate", new { number = 1, eventSceneId });
+        var genRes = await admin.PostAsJsonAsync("/api/login-qr-codes/generate", new { number = 1, eventSceneId, isLeitstelle });
         var codes = await genRes.Content.ReadFromJsonAsync<QrCode[]>();
 
         var qrClient = factory.CreateClient();
@@ -92,7 +93,7 @@ public class SceneAccessRestTests(WebApplicationFactory<Program> factory) : ICla
         var subSite = await CreateSceneAsync(admin, $"sub-{Guid.NewGuid():N}", eventA);
         var eventB = await CreateSceneAsync(admin, $"event-b-{Guid.NewGuid():N}");
 
-        var qr = await QrSessionClientAsync(admin, eventA);
+        var qr = await QrSessionClientAsync(admin, eventA, isLeitstelle: true);
 
         var ownScene = await qr.GetAsync($"/api/persons?operationSceneId={eventA}");
         Assert.Equal(HttpStatusCode.OK, ownScene.StatusCode);
@@ -170,7 +171,7 @@ public class SceneAccessRestTests(WebApplicationFactory<Program> factory) : ICla
         var patientInA = await CreatePatientAsync(admin, eventA);
         var patientInB = await CreatePatientAsync(admin, eventB);
 
-        var qr = await QrSessionClientAsync(admin, eventA);
+        var qr = await QrSessionClientAsync(admin, eventA, isLeitstelle: true);
 
         var listOwn = await qr.GetAsync($"/api/teams?operationSceneId={eventA}");
         Assert.Equal(HttpStatusCode.OK, listOwn.StatusCode);
@@ -233,8 +234,14 @@ public class SceneAccessRestTests(WebApplicationFactory<Program> factory) : ICla
         var exportForbidden = await qr.GetAsync($"/api/persons/{patientInB.id}/ambulanzprotokoll-page1/export");
         Assert.Equal(HttpStatusCode.Forbidden, exportForbidden.StatusCode);
 
+        // T-10: export is closed to QR sessions at policy level, so QR gets 403 before the patient
+        // is even looked up (no existence probing). A missing patient is still 404 for accounts
+        // that may export.
         var missingId = patientInB.id + 1_000_000;
-        var exportNotFound = await qr.GetAsync($"/api/persons/{missingId}/ambulanzprotokoll-page1/export");
+        var qrExportMissing = await qr.GetAsync($"/api/persons/{missingId}/ambulanzprotokoll-page1/export");
+        Assert.Equal(HttpStatusCode.Forbidden, qrExportMissing.StatusCode);
+
+        var exportNotFound = await admin.GetAsync($"/api/persons/{missingId}/ambulanzprotokoll-page1/export");
         Assert.Equal(HttpStatusCode.NotFound, exportNotFound.StatusCode);
     }
 

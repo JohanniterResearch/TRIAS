@@ -45,7 +45,7 @@ public class TokenService(IOptions<JwtOptions> options)
     // No security_stamp claim (QR sessions are inherently short-lived and re-scanned, not
     // revalidated per-request — recreation spec §2.4). Lifetime is capped by the QR code's own
     // ExpiresAt so a near-expiry code can't mint a long-lived session.
-    public IssuedToken IssueQrToken(int qrCodeLoginId, int eventSceneId, DateTime qrExpiresAt)
+    public IssuedToken IssueQrToken(int qrCodeLoginId, int eventSceneId, DateTime qrExpiresAt, bool leitstelle = false)
     {
         var claims = new List<Claim>
         {
@@ -54,6 +54,7 @@ public class TokenService(IOptions<JwtOptions> options)
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
             new(TokenTypes.SceneIdClaimType, eventSceneId.ToString()),
         };
+        if (leitstelle) claims.Add(new(TokenTypes.QrLeitstelleClaimType, "true"));
 
         var natural = DateTime.UtcNow.AddMinutes(JwtOptions.QrTokenLifetimeMinutes);
         var expires = natural < qrExpiresAt ? natural : qrExpiresAt;

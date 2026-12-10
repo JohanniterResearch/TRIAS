@@ -1,3 +1,4 @@
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DecimalPipe } from '@angular/common';
 import {
   AfterViewInit,
@@ -13,7 +14,6 @@ import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import * as L from 'leaflet';
 
-import { apiErrorMessage, ApiClient, isRetryableFailure } from '../../api/api-client';
 import type { components } from '../../api/openapi-types';
 import { DEFAULT_MAP_CENTER, osmMap } from '../../shared/osm-map';
 import { TRIAGE_COLORS, type TriageColor } from '../../shared/triage';
@@ -45,6 +45,9 @@ import { TriageDraftStore } from '../services/triage-draft-store';
         }
         @if (error()) {
           <p class="form-error" role="alert" aria-live="assertive">{{ error() }}</p>
+        }
+        @if (restoreError()) {
+          <p class="form-error" role="alert" aria-live="assertive">{{ restoreError() }}</p>
         }
 
         <div class="triage-colors">
@@ -100,6 +103,11 @@ import { TriageDraftStore } from '../services/triage-draft-store';
             class="location-correction-map"
             aria-label="Position auf Karte korrigieren"
           ></div>
+          @if (locationValidationError()) {
+            <p class="form-error" role="alert" aria-live="assertive">
+              {{ locationValidationError() }}
+            </p>
+          }
           <button type="submit">Position speichern</button>
         </form>
 
@@ -128,6 +136,8 @@ export class TriagePage implements AfterViewInit, OnDestroy {
   protected readonly state = inject(ResponderStateStore);
   protected readonly message = signal('');
   protected readonly error = signal('');
+  protected readonly restoreError = signal('');
+  protected readonly locationValidationError = signal('');
   protected readonly pendingProtocol = signal(history.state.pendingProtocol === true);
   protected readonly flagsForm = inject(FormBuilder).nonNullable.group({
     respiration: [null as boolean | null],
@@ -152,7 +162,6 @@ export class TriagePage implements AfterViewInit, OnDestroy {
     { name: 'kontaminiert', label: 'Kontaminiert' },
   ] as const;
 
-  private readonly api = inject(ApiClient);
   private readonly router = inject(Router);
   private readonly drafts = inject(TriageDraftStore);
   private readonly offlineQueue = inject(OfflineQueueService);
@@ -161,21 +170,119 @@ export class TriagePage implements AfterViewInit, OnDestroy {
   private map: L.Map | null = null;
   private marker: L.CircleMarker | null = null;
   private flagsRevision = 0;
+  private restoreRevision = 0;
+  private restoredPatientId: number | null = null;
+  private locationRevision = 0;
+  private readonly locationVersions = new Map<string, number>();
+  private readonly lastWrite = signal<{ writeId: string; type: 'triage' | 'location' } | null>(
+    null,
+  );
+  // writeId of the active write once a queue snapshot has shown it durably stored.
+  private seenWriteId: string | null = null;
   private flagsEdited = false;
 
   constructor() {
+    this.locationForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.locationRevision++;
+      this.locationValidationError.set('');
+    });
+    this.offlineQueue.patientResults?.pipe(takeUntilDestroyed()).subscribe((result) => {
+      if (!result.superseded && result.writeId === this.lastWrite()?.writeId) {
+        const rejected =
+          result.patient.fieldResults?.some((r) => r.outcome === 'rejected') === true;
+        this.seenWriteId = null;
+        this.lastWrite.set(null);
+        this.error.set('');
+        this.message.set(
+          rejected ? '' : result.type === 'location' ? 'Position gespeichert.' : 'Gespeichert.',
+        );
+      }
+      if (
+        result.superseded ||
+        (result.patientId !== this.state.patient()?.id &&
+          result.sourcePatientId !== this.state.patient()?.id)
+      )
+        return;
+      if (result.type !== 'location') return;
+      const version = this.locationVersions.get(result.writeId) ?? 0;
+      this.locationVersions.delete(result.writeId);
+      if (version !== this.locationRevision) return;
+      if (
+        !result.patient.fieldResults?.some(
+          (r) => r.field === 'location' && r.outcome === 'rejected',
+        )
+      )
+        return;
+      this.locationForm.patchValue(
+        {
+          lat: result.patient.latitudePatient ?? null,
+          lng: result.patient.longitudePatient ?? null,
+          indoorLocation: result.patient.indoorLocation ?? '',
+        },
+        { emitEvent: false },
+      );
+      if (
+        result.patient.latitudePatient != null &&
+        result.patient.longitudePatient != null &&
+        this.map
+      )
+        this.setMarker(result.patient.latitudePatient, result.patient.longitudePatient);
+    });
+    effect(() => {
+      const active = this.lastWrite();
+      const blockedItems = this.offlineQueue.blockedItems?.() ?? [];
+      const queuedWriteIds = this.offlineQueue.queuedWriteIds?.() ?? new Set<string>();
+      if (!active) return;
+      const blocked = blockedItems.find((item) => item.writeId === active.writeId);
+      if (blocked) {
+        this.seenWriteId = active.writeId;
+        this.message.set('');
+        this.error.set(
+          blocked.lastError ??
+            (active.type === 'location'
+              ? 'Position konnte nicht gespeichert werden.'
+              : 'Triage konnte nicht gespeichert werden.'),
+        );
+        return;
+      }
+      if (queuedWriteIds.has(active.writeId)) {
+        // Durable and awaiting the server; also clears a capture failure the queue recovered from.
+        this.seenWriteId = active.writeId;
+        this.error.set('');
+        this.message.set('Lokal gespeichert, Sync ausstehend.');
+        return;
+      }
+      if (this.seenWriteId === active.writeId) {
+        // Left the queue without an acknowledgement (discarded alone or with its registration).
+        this.seenWriteId = null;
+        this.locationVersions.delete(active.writeId);
+        this.lastWrite.set(null);
+        this.message.set('');
+        this.error.set('');
+      }
+    });
     effect(() => {
       this.syncStatus.lastSuccessfulQueueFlush();
       this.syncStatus.pendingCount();
       const patient = this.state.patient();
-      if (patient) void this.restoreFlags(patient);
+      if (!patient) {
+        ++this.restoreRevision;
+        this.restoredPatientId = null;
+        this.restoreError.set('');
+        return;
+      }
+      if (this.restoredPatientId !== null && this.restoredPatientId !== patient.id) {
+        this.restoreError.set('');
+      }
+      this.restoredPatientId = patient.id;
+      void this.restoreFlags(patient);
     });
     const patient = this.state.patient();
     if (!patient) {
       return;
     }
     const draft = this.drafts.get(patient.id);
-    this.locationForm.patchValue(draft);
+    this.locationForm.patchValue(draft, { emitEvent: false });
   }
 
   ngAfterViewInit(): void {
@@ -189,11 +296,14 @@ export class TriagePage implements AfterViewInit, OnDestroy {
     this.map = osmMap(element, [lat, lng], patient?.latitudePatient == null ? 13 : 17);
     if (patient?.latitudePatient != null && patient.longitudePatient != null) {
       this.setMarker(patient.latitudePatient, patient.longitudePatient);
-      this.locationForm.patchValue({
-        lat: patient.latitudePatient,
-        lng: patient.longitudePatient,
-        indoorLocation: patient.indoorLocation ?? '',
-      });
+      this.locationForm.patchValue(
+        {
+          lat: patient.latitudePatient,
+          lng: patient.longitudePatient,
+          indoorLocation: patient.indoorLocation ?? '',
+        },
+        { emitEvent: false },
+      );
     }
     this.map.on('click', ({ latlng }: L.LeafletMouseEvent) => {
       this.locationForm.patchValue({ lat: latlng.lat, lng: latlng.lng });
@@ -214,6 +324,7 @@ export class TriagePage implements AfterViewInit, OnDestroy {
 
   private async restoreFlags(patient: components['schemas']['Patient']): Promise<void> {
     const revision = ++this.flagsRevision;
+    const readId = ++this.restoreRevision;
     const server = {
       respiration: patient.atmung ?? null,
       blutung: patient.blutung ?? null,
@@ -227,15 +338,23 @@ export class TriagePage implements AfterViewInit, OnDestroy {
     if (!this.flagsEdited) this.flagsForm.patchValue(server);
     try {
       const pending = await this.offlineQueue.pendingTriage(patient.id);
-      if (revision !== this.flagsRevision || this.state.patient()?.id !== patient.id) return;
+      if (readId !== this.restoreRevision || this.state.patient()?.id !== patient.id) return;
+      this.restoreError.set('');
+      if (revision !== this.flagsRevision) return;
       this.flagsForm.patchValue(server);
       for (const intent of pending) this.flagsForm.patchValue(intent);
     } catch {
-      this.error.set('Lokale Triage-Änderungen konnten nicht geladen werden.');
+      if (readId !== this.restoreRevision || this.state.patient()?.id !== patient.id) return;
+      this.restoreError.set('Lokale Triage-Änderungen konnten nicht geladen werden.');
     }
   }
 
-  protected save(body: object): void {
+  /** True while writeId is the active write and no queue snapshot or ack has reported on it. */
+  private isUnconfirmed(writeId: string): boolean {
+    return this.lastWrite()?.writeId === writeId && this.seenWriteId !== writeId;
+  }
+
+  protected async save(body: object): Promise<void> {
     const patient = this.state.patient();
     if (!patient) {
       return;
@@ -243,42 +362,32 @@ export class TriagePage implements AfterViewInit, OnDestroy {
 
     const queuedBody = { ...structuredClone(body), clientUpdatedAt: new Date().toISOString() };
     const writeId = crypto.randomUUID();
+    this.seenWriteId = null;
+    this.lastWrite.set({ writeId, type: 'triage' });
     ++this.flagsRevision;
+    this.message.set('');
     this.error.set('');
-    const queue = () =>
-      this.offlineQueue
-        .queueTriage(patient.id, queuedBody, writeId)
-        .then(() => this.message.set('Lokal gespeichert, Sync ausstehend.'))
-        .catch(() => {
-          this.message.set('');
-          this.error.set('Lokale Sync-Warteschlange konnte nicht gespeichert werden.');
-        });
-
-    if (patient.id < 0) {
-      void queue();
+    try {
+      await this.offlineQueue.queueTriage(patient.id, queuedBody, writeId);
+    } catch {
+      // Guard against a concurrent snapshot or acknowledgement that arrived before rejection.
+      if (this.isUnconfirmed(writeId)) {
+        this.message.set('');
+        this.error.set('Triage konnte nicht dauerhaft gespeichert werden. Bitte erneut versuchen.');
+      }
       return;
     }
-
-    this.api.updateTriage(patient.id, queuedBody, writeId).subscribe({
-      next: (updated) => {
-        this.state.setPatient(updated);
-        this.message.set('Gespeichert.');
-      },
-      error: (error: unknown) => {
-        if (isRetryableFailure(error)) {
-          void queue();
-          return;
-        }
-        this.error.set(apiErrorMessage(error, 'Triage konnte nicht gespeichert werden.'));
-      },
-    });
+    if (this.isUnconfirmed(writeId)) this.message.set('Lokal gespeichert, Sync ausstehend.');
+    // The capture is durable; a dispatcher failure (possibly for another write) must not ask for a
+    // resubmission. The queue's own status refresh reports send problems.
+    await this.offlineQueue.flush(true).catch(() => undefined);
   }
 
-  protected saveManualLocation(): void {
+  protected async saveManualLocation(): Promise<void> {
     const patient = this.state.patient();
     const raw = this.locationForm.getRawValue();
     if (!patient || raw.lat === null || raw.lng === null) {
-      this.error.set('Latitude und Longitude sind erforderlich.');
+      this.locationValidationError.set('Latitude und Longitude sind erforderlich.');
       return;
     }
 
@@ -289,27 +398,29 @@ export class TriagePage implements AfterViewInit, OnDestroy {
       indoorLocation: raw.indoorLocation || undefined,
       clientUpdatedAt: new Date().toISOString(),
     };
-    // The online attempt's writeId is reused so a request that did reach the server is not reapplied.
     const writeId = crypto.randomUUID();
-    const queue = () =>
-      this.offlineQueue
-        .queueLocation(patient.id, body, writeId)
-        .then(() => this.message.set('Lokal gespeichert, Sync ausstehend.'))
-        .catch(() => this.error.set('Lokale Sync-Warteschlange konnte nicht gespeichert werden.'));
-    if (patient.id < 0) {
-      void queue();
+    this.seenWriteId = null;
+    this.lastWrite.set({ writeId, type: 'location' });
+    this.locationValidationError.set('');
+    this.message.set('');
+    this.error.set('');
+    this.locationVersions.set(writeId, this.locationRevision);
+    try {
+      await this.offlineQueue.queueLocation(patient.id, body, writeId);
+    } catch {
+      // Guard against a concurrent snapshot or acknowledgement that arrived before rejection.
+      if (this.isUnconfirmed(writeId)) {
+        this.message.set('');
+        this.error.set(
+          'Position konnte nicht dauerhaft gespeichert werden. Bitte erneut versuchen.',
+        );
+      }
       return;
     }
-    this.api.updatePatientLocation(patient.id, body, writeId).subscribe({
-      next: (updated) => {
-        this.state.setPatient(updated);
-        this.message.set('Position gespeichert.');
-      },
-      error: (error: unknown) =>
-        isRetryableFailure(error)
-          ? void queue()
-          : this.error.set(apiErrorMessage(error, 'Position konnte nicht gespeichert werden.')),
-    });
+    if (this.isUnconfirmed(writeId)) this.message.set('Lokal gespeichert, Sync ausstehend.');
+    // The capture is durable; a dispatcher failure (possibly for another write) must not ask for a
+    // resubmission. The queue's own status refresh reports send problems.
+    await this.offlineQueue.flush(true).catch(() => undefined);
   }
 
   protected continueToProtocol(): void {

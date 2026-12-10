@@ -3,7 +3,7 @@ import { Routes } from '@angular/router';
 import { AdminLoginPage } from './auth/pages/admin-login-page';
 import { ChangePasswordPage } from './auth/pages/change-password-page';
 import { LoginPage } from './auth/pages/login-page';
-import { guestOnly, requireSession } from './auth/auth.guard';
+import { guestOnly, requireSession, requireSituationRoomAccess } from './auth/auth.guard';
 import { Home } from './pages/home';
 import { PagePlaceholder } from './pages/page-placeholder';
 import { BodyMapPage } from './responder/pages/body-map-page';
@@ -78,7 +78,7 @@ export const routes: Routes = [
     path: 'situation-room',
     loadComponent: () =>
       import('./situation/pages/situation-room-page').then((module) => module.SituationRoomPage),
-    canActivate: [requireSession('authenticated')],
+    canActivate: [requireSession('authenticated'), requireSituationRoomAccess],
   },
   {
     canActivate: [requireSession('admin')],

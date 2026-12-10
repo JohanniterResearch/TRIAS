@@ -91,7 +91,8 @@ public class SceneHubTests(WebApplicationFactory<Program> factory) : IClassFixtu
         var eventB = (await (await admin.PostAsJsonAsync("/api/operation-scenes", new { name = $"event-b-{Guid.NewGuid():N}" }))
             .Content.ReadFromJsonAsync<SceneBearing>())!;
 
-        var genRes = await admin.PostAsJsonAsync("/api/login-qr-codes/generate", new { number = 1, eventSceneId = eventA.id });
+        // The hub feeds the Lagebild, so only a QR code marked "Leitstelle" may connect (T-17).
+        var genRes = await admin.PostAsJsonAsync("/api/login-qr-codes/generate", new { number = 1, eventSceneId = eventA.id, isLeitstelle = true });
         var codes = await genRes.Content.ReadFromJsonAsync<QrCode[]>();
 
         var qrClient = factory.CreateClient();

@@ -1,3 +1,4 @@
+import { PatientWriteAction } from '../../shared/patient-write-action';
 import {
   Component,
   computed,
@@ -865,6 +866,7 @@ export class AmbulanzprotokollPage implements OnDestroy {
   protected readonly warnings = signal<string[]>([]);
   protected readonly selectedZone = signal<ProtocolZone | null>(null);
 
+  private readonly writeAction = new PatientWriteAction();
   private readonly api = inject(ApiClient);
   private readonly drafts = inject(ProtokollDraftStore);
   private readonly offlineQueue = inject(OfflineQueueService);
@@ -874,6 +876,8 @@ export class AmbulanzprotokollPage implements OnDestroy {
   private readonly signatureCanvas = viewChild<ElementRef<HTMLCanvasElement>>('signatureCanvas');
   private readonly currentPatientId = signal(0);
   private editVersion = 0;
+  private readonly fieldVersions = new Map<string, number>();
+  private readonly submittedVersions = new Map<string, Map<string, number>>();
   private currentWriteId: string | undefined;
   private currentLegacyIdentity: string | undefined;
   private loadGeneration = 0;
@@ -919,6 +923,9 @@ export class AmbulanzprotokollPage implements OnDestroy {
   }
 
   constructor() {
+    this.offlineQueue.protocolResults
+      ?.pipe(takeUntilDestroyed())
+      .subscribe((result) => this.applyFieldResults(result));
     effect(() => {
       this.signatureCanvas();
       untracked(() => this.restoreSignature());
@@ -943,6 +950,7 @@ export class AmbulanzprotokollPage implements OnDestroy {
     this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
       const patientId = Number(params.get('patientId') ?? this.responderState.patient()?.id ?? 0);
       if (!patientId || patientId === this.currentPatientId()) return;
+      this.writeAction.complete();
       this.currentWriteId = undefined;
       this.currentLegacyIdentity = undefined;
       this.editVersion++;
@@ -982,6 +990,7 @@ export class AmbulanzprotokollPage implements OnDestroy {
 
   protected setValue(path: string, value: unknown): void {
     if (this.locked()) return;
+    this.fieldVersions.set(path, this.editVersion + 1);
     this.form.update((current) => setPath(current, path, value));
     this.persistSnapshot();
   }
@@ -1046,6 +1055,7 @@ export class AmbulanzprotokollPage implements OnDestroy {
     value: string,
   ): void {
     if (this.locked()) return;
+    this.fieldVersions.set('medications_administered', this.editVersion + 1);
     this.form.update((current) => {
       const rows = [...current.medications_administered];
       const row = rows[index] ?? { medikament: '', dosis: '', art: '', uhrzeit: null };
@@ -1061,6 +1071,7 @@ export class AmbulanzprotokollPage implements OnDestroy {
     const box = target.getBoundingClientRect();
     const x = ((event.clientX - box.left) / box.width) * 100;
     const y = ((event.clientY - box.top) / box.height) * 100;
+    this.fieldVersions.set('assessment_secondary.bodymap', this.editVersion + 1);
     this.form.update((current) => ({
       ...current,
       assessment_secondary: {
@@ -1082,6 +1093,7 @@ export class AmbulanzprotokollPage implements OnDestroy {
 
   protected removeMarker(marker: FormState['assessment_secondary']['bodymap'][number]): void {
     if (this.locked()) return;
+    this.fieldVersions.set('assessment_secondary.bodymap', this.editVersion + 1);
     this.form.update((current) => ({
       ...current,
       assessment_secondary: {
@@ -1164,6 +1176,7 @@ export class AmbulanzprotokollPage implements OnDestroy {
     const version = ++this.editVersion;
     this.currentWriteId = undefined;
     this.currentLegacyIdentity = undefined;
+    const capturedVersions = new Map(this.fieldVersions);
     const correctionReason = this.correctionReason();
     const body = {
       status: this.status(),
@@ -1178,6 +1191,7 @@ export class AmbulanzprotokollPage implements OnDestroy {
         finalizedAt: body.status === 'finalized' ? this.finalizedAt() : null,
       })
       .then((writeId) => {
+        this.submittedVersions.set(writeId, capturedVersions);
         if (
           generation === this.loadGeneration &&
           patientId === this.patientId() &&
@@ -1201,20 +1215,23 @@ export class AmbulanzprotokollPage implements OnDestroy {
   }
 
   protected downloadExport(): void {
-    this.api.exportProtokollPage1(this.patientId()).subscribe({
-      next: (data) => {
-        const url = URL.createObjectURL(
-          new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
-        );
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `ambulanzprotokoll-${this.patientId()}.json`;
-        link.click();
-        URL.revokeObjectURL(url);
-      },
-      error: (error: unknown) =>
-        this.warnings.set([apiErrorMessage(error, 'JSON Export konnte nicht geladen werden.')]),
-    });
+    this.api
+      .exportProtokollPage1(this.patientId(), this.writeAction.key(this.patientId()))
+      .subscribe({
+        next: (data) => {
+          this.writeAction.complete();
+          const url = URL.createObjectURL(
+            new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+          );
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `ambulanzprotokoll-${this.patientId()}.json`;
+          link.click();
+          URL.revokeObjectURL(url);
+        },
+        error: (error: unknown) =>
+          this.warnings.set([apiErrorMessage(error, 'JSON Export konnte nicht geladen werden.')]),
+      });
   }
 
   protected print(): void {
@@ -1229,6 +1246,24 @@ export class AmbulanzprotokollPage implements OnDestroy {
       { once: true },
     );
     requestAnimationFrame(() => window.print());
+  }
+
+  private applyFieldResults({
+    patientId,
+    sourcePatientId,
+    writeId,
+    record,
+  }: import('../../sync/offline-queue.service').ProtocolSaveResult): void {
+    if (patientId !== this.patientId() && sourcePatientId !== this.patientId()) return;
+    const captured = this.submittedVersions.get(writeId);
+    for (const result of record.fieldResults ?? []) {
+      if (result.outcome !== 'rejected') continue;
+      const safe = captured
+        ? captured.get(result.field) === this.fieldVersions.get(result.field)
+        : writeId === this.currentWriteId;
+      if (safe) this.form.update((current) => setPath(current, result.field, result.serverValue));
+    }
+    this.submittedVersions.delete(writeId);
   }
 
   private async load(patientId: number, generation: number): Promise<void> {
@@ -1256,6 +1291,9 @@ export class AmbulanzprotokollPage implements OnDestroy {
       this.saveState.set(`lokal ${this.formatTime(local.updatedAt)}`);
       this.restoreSignature();
     }
+
+    const received = this.offlineQueue.protocolResult?.(patientId, this.currentWriteId);
+    if (received) this.applyFieldResults(received);
 
     this.loadSub = this.api.getProtokollPage1(patientId).subscribe({
       next: (record) => {
