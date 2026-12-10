@@ -69,7 +69,8 @@ public class PersonsController(AppDbContext db, AuditService audit, SceneNotifie
             }
 
             // Every copy points at the first record, so a tag on any of them finds the same patient (T-09).
-            // The lowest id wins if an admin moved a second record of this patient into the scene.
+            // A tag's own record wins in its scene (above). Elsewhere the lowest id wins, in case an admin moved
+            // a second record of this patient into the scene.
             var originId = bound.CopiedFromPatientId ?? bound.Id;
             var local = await db.Patients
                 .Include(p => p.QrCodePatient)
@@ -116,9 +117,7 @@ public class PersonsController(AppDbContext db, AuditService audit, SceneNotifie
                 BodyPartsJson = boundBody?.BodyPartsJson ?? BodyRegions.DefaultBodyPartsJson(),
             });
 
-            audit.LogFieldWrite(User, "patient", copy.Id, copy.Id, "created", null, "copy");
-            audit.LogFieldWrite(User, "patient", copy.Id, copy.Id, "copiedFromPatientId", null, originId);
-            LogCopiedValues(copy);
+            LogCopy(copy, originId, boundBody?.BodyPartsJson);
             await db.SaveChangesAsync();
 
             await notifier.PatientUpdatedAsync(copy, true);
@@ -144,11 +143,15 @@ public class PersonsController(AppDbContext db, AuditService audit, SceneNotifie
         return StatusCode(201, new VerifyQrResult(PatientResponse.From(patient), true));
     }
 
-    // One audit row per copied value, so the copy's triage history is complete on its own (FR-SIT-08).
-    private void LogCopiedValues(Patient copy)
+    // One audit row per copied value, all marked "copy" so they are not mistaken for assessments made in this
+    // scene (FR-SIT-08). The origin rows come last: the admin detail view lists only the newest ten.
+    private void LogCopy(Patient copy, int originId, string? bodyPartsJson)
     {
-        (string Field, object? Value)[] values =
+        var markedRegions = bodyPartsJson is null ? [] :
+            JsonSerializer.Deserialize<Dictionary<string, int>>(bodyPartsJson)!.Where(x => x.Value != 0).Select(x => x.Key).ToArray();
+        (string Field, object? Value)[] rows =
         [
+            ("bodyParts", markedRegions.Length == 0 ? null : markedRegions),
             ("name", copy.Name),
             ("triagefarbe", copy.Triagefarbe),
             ("atmung", copy.Atmung),
@@ -158,10 +161,12 @@ public class PersonsController(AppDbContext db, AuditService audit, SceneNotifie
             ("dringend", copy.Dringend),
             ("kontaminiert", copy.Kontaminiert),
             ("location", copy.LatitudePatient is null && copy.IndoorLocation is null ? null : FieldWriteDecisions.Location(copy)),
+            ("created", "copy"),
+            ("copiedFromPatientId", originId),
         ];
-        foreach (var (field, value) in values)
+        foreach (var (field, value) in rows)
         {
-            if (value is not null) audit.LogFieldWrite(User, "patient", copy.Id, copy.Id, field, null, value);
+            if (value is not null) audit.LogFieldWrite(User, "patient", copy.Id, copy.Id, field, null, value, reason: "copy");
         }
     }
 

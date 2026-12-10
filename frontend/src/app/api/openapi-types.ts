@@ -646,7 +646,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Scan a patient QR tag. Unknown token -> 404. Unbound -> creates Patient + fully-seeded Body, binds code, links scene (201). Bound -> returns the record of that patient in the target scene (200), or copies the bound record into it (201). The original is never moved. Every copy references the first record, so a tag assigned to a copy resolves the same patient. Holding the tag authorizes copying name, triage, location and body map; only access to the target scene is required. Concurrency-safe (row lock) — parallel scans of the same code yield the same patient. Online-only. Policy TriageWrite.
+         * Scan a patient QR tag. Unknown token -> 404. Unbound -> creates Patient + fully-seeded Body, binds code, links scene (201). Bound -> returns the record of that patient in the target scene (200), or copies the bound record into it (201). The original is never moved. Every copy references the first record, so a tag assigned to a copy resolves the same patient. Holding the tag authorizes copying name, triage, location and body map; only access to the target scene is required. Concurrency-safe (row lock) — parallel scans of the same code yield the same patient. A repeated Idempotency-Key returns the stored result with 200. Online-only. Policy TriageWrite.
          * @description Resolves a patient QR token, creating and binding a patient when the token is still unbound.
          */
         post: operations["verifyPatientQrCode"];

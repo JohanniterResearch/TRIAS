@@ -774,7 +774,8 @@ paths:
         assigned to a copy resolves the same patient. Holding the tag authorizes copying
         name, triage, location and body map; only access to the target scene is required.
         Concurrency-safe (row lock) — parallel scans of the same code yield the same
-        patient. Online-only. Policy TriageWrite.
+        patient. A repeated Idempotency-Key returns the stored result with 200.
+        Online-only. Policy TriageWrite.
       parameters:
         - { $ref: "#/components/parameters/patientWriteKey" }
       requestBody:

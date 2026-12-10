@@ -197,6 +197,10 @@ public class PatientCopyTests(WebApplicationFactory<Program> factory) : IClassFi
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         (await db.Patients.SingleAsync(p => p.Id == original)).Name = "Testperson";
+        var body = await db.Bodies.SingleAsync(b => b.PatientId == original);
+        var parts = JsonSerializer.Deserialize<Dictionary<string, int>>(body.BodyPartsJson)!;
+        parts["kopf_vorne"] = 1;
+        body.BodyPartsJson = JsonSerializer.Serialize(parts);
         await db.SaveChangesAsync();
 
         var copy = Id(await ScanAsync(admin, code, sceneB, HttpStatusCode.Created));
@@ -213,5 +217,12 @@ public class PatientCopyTests(WebApplicationFactory<Program> factory) : IClassFi
         var rows = await db.AuditLogs.AsNoTracking().Where(a => a.PatientId == copy && a.Action == "write").ToListAsync();
         Assert.Contains(rows, a => a.ChangedFieldsJson == "[\"name\"]" && a.AfterJson == "\"Testperson\"");
         Assert.Contains(rows, a => a.ChangedFieldsJson == "[\"location\"]" && a.AfterJson!.Contains("Halle 2"));
+        Assert.Contains(rows, a => a.ChangedFieldsJson == "[\"bodyParts\"]" && a.AfterJson == "[\"kopf_vorne\"]");
+        // The audit trail must tell copied values apart from an assessment made in this scene.
+        Assert.All(rows, a => Assert.Equal("copy", a.Reason));
+        // The admin detail view lists only the newest ten rows; the origin of the copy has to be among them.
+        var newest = rows.OrderByDescending(a => a.Timestamp).Take(10).Select(a => a.ChangedFieldsJson).ToList();
+        Assert.Contains("[\"created\"]", newest);
+        Assert.Contains("[\"copiedFromPatientId\"]", newest);
     }
 }
