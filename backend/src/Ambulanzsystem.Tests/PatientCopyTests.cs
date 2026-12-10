@@ -129,4 +129,89 @@ public class PatientCopyTests(WebApplicationFactory<Program> factory) : IClassFi
         Assert.All(results, r => Assert.Equal(origVerify.patient.id, r.patient.copiedFromPatientId));
         Assert.All(results, r => Assert.Equal(scene2.id, r.patient.operationSceneId));
     }
+
+    private async Task<int> SceneAsync(HttpClient client) =>
+        (await (await client.PostAsJsonAsync("/api/operation-scenes", new { name = $"scene-{Guid.NewGuid():N}" }))
+            .Content.ReadFromJsonAsync<SceneBearing>())!.id;
+
+    private static async Task<string[]> CodesAsync(HttpClient client, int number) =>
+        (await (await client.PostAsJsonAsync("/api/patient-qr-codes/generate", new { number }))
+            .Content.ReadFromJsonAsync<string[]>())!;
+
+    private static async Task<JsonElement> ScanAsync(HttpClient client, string code, int scene, HttpStatusCode expected)
+    {
+        var response = await client.PostAsJsonAsync("/api/verify-patient-qr-code", new { qr_code = code, operationSceneId = scene });
+        Assert.Equal(expected, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("patient");
+    }
+
+    private static int Id(JsonElement patient) => patient.GetProperty("id").GetInt32();
+
+    [Fact]
+    public async Task TagAssignedToCopy_ResolvesTheSamePatientInEveryScene()
+    {
+        var admin = await AdminClientAsync();
+        var (sceneA, sceneB, sceneC) = (await SceneAsync(admin), await SceneAsync(admin), await SceneAsync(admin));
+        var codes = await CodesAsync(admin, 2);
+
+        var original = Id(await ScanAsync(admin, codes[0], sceneA, HttpStatusCode.Created));
+        var copy = Id(await ScanAsync(admin, codes[0], sceneB, HttpStatusCode.Created));
+        (await admin.PostAsJsonAsync($"/api/persons/{copy}/reassign-qr-code", new { qr_code = codes[1] })).EnsureSuccessStatusCode();
+
+        Assert.Equal(original, Id(await ScanAsync(admin, codes[1], sceneA, HttpStatusCode.OK)));
+        Assert.Equal(copy, Id(await ScanAsync(admin, codes[1], sceneB, HttpStatusCode.OK)));
+        var third = await ScanAsync(admin, codes[1], sceneC, HttpStatusCode.Created);
+        Assert.Equal(original, third.GetProperty("copiedFromPatientId").GetInt32());
+        Assert.Equal(Id(third), Id(await ScanAsync(admin, codes[0], sceneC, HttpStatusCode.OK)));
+    }
+
+    [Fact]
+    public async Task Copy_ReportsQrCodeBoundOnlyOnceItHasItsOwnTag()
+    {
+        var admin = await AdminClientAsync();
+        var (sceneA, sceneB) = (await SceneAsync(admin), await SceneAsync(admin));
+        var codes = await CodesAsync(admin, 2);
+
+        await ScanAsync(admin, codes[0], sceneA, HttpStatusCode.Created);
+        var copy = await ScanAsync(admin, codes[0], sceneB, HttpStatusCode.Created);
+        Assert.False(copy.GetProperty("qrCodeBound").GetBoolean());
+
+        var reassigned = await admin.PostAsJsonAsync($"/api/persons/{Id(copy)}/reassign-qr-code", new { qr_code = codes[1] });
+        Assert.True((await reassigned.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("qrCodeBound").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Copy_HistoryRecordsEveryCopiedClinicalValue()
+    {
+        var admin = await AdminClientAsync();
+        var (sceneA, sceneB) = (await SceneAsync(admin), await SceneAsync(admin));
+        var code = (await CodesAsync(admin, 1))[0];
+        var original = Id(await ScanAsync(admin, code, sceneA, HttpStatusCode.Created));
+        (await admin.PostAsJsonAsync($"/api/persons/{original}/update-triage-color", new
+        {
+            triageColor = "rot", respiration = true, blutung = false, radialispuls = true,
+            transport = false, dringend = true, kontaminiert = false,
+        })).EnsureSuccessStatusCode();
+        (await admin.PostAsJsonAsync($"/api/persons/{original}/location", new { lat = 48.2, lng = 16.37, indoorLocation = "Halle 2" }))
+            .EnsureSuccessStatusCode();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await db.Patients.SingleAsync(p => p.Id == original)).Name = "Testperson";
+        await db.SaveChangesAsync();
+
+        var copy = Id(await ScanAsync(admin, code, sceneB, HttpStatusCode.Created));
+
+        var history = await admin.GetFromJsonAsync<JsonElement>($"/api/persons/{copy}/triage-history");
+        var recorded = history.EnumerateArray().ToDictionary(
+            e => e.GetProperty("field").GetString()!, e => e.GetProperty("after").GetString());
+        Assert.Equal(
+            new[] { "atmung", "blutung", "dringend", "kontaminiert", "radialispuls", "transport", "triagefarbe" },
+            recorded.Keys.Order());
+        Assert.Equal("\"rot\"", recorded["triagefarbe"]);
+        Assert.Equal("false", recorded["blutung"]);
+
+        var rows = await db.AuditLogs.AsNoTracking().Where(a => a.PatientId == copy && a.Action == "write").ToListAsync();
+        Assert.Contains(rows, a => a.ChangedFieldsJson == "[\"name\"]" && a.AfterJson == "\"Testperson\"");
+        Assert.Contains(rows, a => a.ChangedFieldsJson == "[\"location\"]" && a.AfterJson!.Contains("Halle 2"));
+    }
 }

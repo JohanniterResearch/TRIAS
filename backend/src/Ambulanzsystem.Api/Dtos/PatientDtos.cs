@@ -33,7 +33,7 @@ public record PatientResponse(
         p.Id, p.HumanReadableId, p.ClientGeneratedId, p.CopiedFromPatientId, p.Name, p.Triagefarbe,
         p.Atmung, p.Blutung, p.Radialispuls, p.Transport, p.Dringend, p.Kontaminiert,
         p.LongitudePatient, p.LatitudePatient, p.LocationSource, p.LocationAccuracyMeters,
-        p.IndoorLocation, p.LocationUpdatedAt, p.OperationSceneId, p.QrCodePatient != null || p.CopiedFromPatientId != null,
+        p.IndoorLocation, p.LocationUpdatedAt, p.OperationSceneId, p.QrCodePatient != null,
         p.CreatedAt, p.UpdatedAt);
 }
 

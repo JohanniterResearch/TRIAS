@@ -768,9 +768,13 @@ paths:
       description: Resolves a patient QR token, creating and binding a patient when the token is still unbound.
       summary: >
         Scan a patient QR tag. Unknown token -> 404. Unbound -> creates Patient +
-        fully-seeded Body, binds code, links scene (201). Bound -> returns existing
-        patient, refreshes scene link (200). Concurrency-safe (row lock) — parallel
-        scans of the same code yield the same patient. Online-only. Policy TriageWrite.
+        fully-seeded Body, binds code, links scene (201). Bound -> returns the record of
+        that patient in the target scene (200), or copies the bound record into it (201).
+        The original is never moved. Every copy references the first record, so a tag
+        assigned to a copy resolves the same patient. Holding the tag authorizes copying
+        name, triage, location and body map; only access to the target scene is required.
+        Concurrency-safe (row lock) — parallel scans of the same code yield the same
+        patient. Online-only. Policy TriageWrite.
       parameters:
         - { $ref: "#/components/parameters/patientWriteKey" }
       requestBody:
@@ -785,17 +789,18 @@ paths:
                 operationSceneId: { type: integer }
       responses:
         "200":
-          description: Existing patient returned.
+          description: Existing record of this patient in the target scene.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/VerifyQrResult" }
         "201":
-          description: New patient created.
+          description: New patient created, or the bound patient copied into the target scene.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/VerifyQrResult" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "404": { description: Unknown QR token — rejected (UC-04). }
+        "403": { description: No access to the target scene. }
+        "404": { description: "Unknown QR token (UC-04), or the bound patient no longer exists." }
 
         "409": { description: Idempotency-Key reused with different order contents. }
 
@@ -1561,7 +1566,7 @@ components:
         id: { type: integer }
         humanReadableId: { type: [string, "null"], description: Set for manually created patients; no patient-identifying content (FR-PAT-07). }
         clientGeneratedId: { type: [string, "null"], format: uuid }
-        copiedFromPatientId: { type: [integer, "null"], description: Null for original patients; references original patient id when this patient is a scene copy. }
+        copiedFromPatientId: { type: [integer, "null"], description: "Null for original patients; on a scene copy, the id of the first record of this patient." }
         name: { type: [string, "null"] }
         triagefarbe:
           oneOf:

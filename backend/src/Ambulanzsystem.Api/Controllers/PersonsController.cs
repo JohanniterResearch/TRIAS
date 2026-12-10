@@ -57,63 +57,68 @@ public class PersonsController(AppDbContext db, AuditService audit, SceneNotifie
 
         if (code.PatientId is int existingPatientId)
         {
-            var original = await db.Patients.Include(p => p.QrCodePatient).FirstOrDefaultAsync(p => p.Id == existingPatientId);
-            if (original is null)
+            var bound = await db.Patients.Include(p => p.QrCodePatient).FirstOrDefaultAsync(p => p.Id == existingPatientId);
+            if (bound is null)
             {
                 return NotFound(new ErrorResponse("Bound patient not found."));
             }
 
-            // If scanned in the same scene as the original patient, return original.
-            if (original.OperationSceneId == request.OperationSceneId)
+            if (bound.OperationSceneId == request.OperationSceneId)
             {
-                return Ok(new VerifyQrResult(PatientResponse.From(original), false));
+                return Ok(new VerifyQrResult(PatientResponse.From(bound), false));
             }
 
-            // Scanned in a different scene (T-09): Check if a copy already exists in the target scene.
-            var existingCopy = await db.Patients
+            // Every copy points at the first record, so a tag on any of them finds the same patient (T-09).
+            // The lowest id wins if an admin moved a second record of this patient into the scene.
+            var originId = bound.CopiedFromPatientId ?? bound.Id;
+            var local = await db.Patients
                 .Include(p => p.QrCodePatient)
-                .FirstOrDefaultAsync(p => p.CopiedFromPatientId == original.Id && p.OperationSceneId == request.OperationSceneId);
+                .Where(p => p.OperationSceneId == request.OperationSceneId && (p.Id == originId || p.CopiedFromPatientId == originId))
+                .OrderBy(p => p.Id)
+                .FirstOrDefaultAsync();
 
-            if (existingCopy is not null)
+            if (local is not null)
             {
-                return Ok(new VerifyQrResult(PatientResponse.From(existingCopy), false));
+                return Ok(new VerifyQrResult(PatientResponse.From(local), false));
             }
 
-            // Create a new copy of the patient in the target scene with snapshot of master and triage data.
+            // Product decision (10 Dec 2026): holding the patient's QR tag authorizes copying all of these fields
+            // into a scene the caller can write to, without access to the source scene.
             var copy = new Patient
             {
                 OperationSceneId = request.OperationSceneId,
-                CopiedFromPatientId = original.Id,
-                Name = original.Name,
-                HumanReadableId = original.HumanReadableId,
-                Triagefarbe = original.Triagefarbe,
-                Atmung = original.Atmung,
-                Blutung = original.Blutung,
-                Radialispuls = original.Radialispuls,
-                Transport = original.Transport,
-                Dringend = original.Dringend,
-                Kontaminiert = original.Kontaminiert,
-                LongitudePatient = original.LongitudePatient,
-                LatitudePatient = original.LatitudePatient,
-                LocationSource = original.LocationSource,
-                LocationAccuracyMeters = original.LocationAccuracyMeters,
-                IndoorLocation = original.IndoorLocation,
-                LocationUpdatedAt = original.LocationUpdatedAt,
+                CopiedFromPatientId = originId,
+                Name = bound.Name,
+                HumanReadableId = bound.HumanReadableId,
+                Triagefarbe = bound.Triagefarbe,
+                Atmung = bound.Atmung,
+                Blutung = bound.Blutung,
+                Radialispuls = bound.Radialispuls,
+                Transport = bound.Transport,
+                Dringend = bound.Dringend,
+                Kontaminiert = bound.Kontaminiert,
+                LongitudePatient = bound.LongitudePatient,
+                LatitudePatient = bound.LatitudePatient,
+                LocationSource = bound.LocationSource,
+                LocationAccuracyMeters = bound.LocationAccuracyMeters,
+                IndoorLocation = bound.IndoorLocation,
+                LocationUpdatedAt = bound.LocationUpdatedAt,
                 UserIdUser = User.OwnerUserId(),
             };
 
             db.Patients.Add(copy);
             await db.SaveChangesAsync(); // assigns copy.Id
 
-            var originalBody = await db.Bodies.FirstOrDefaultAsync(b => b.PatientId == original.Id);
+            var boundBody = await db.Bodies.FirstOrDefaultAsync(b => b.PatientId == bound.Id);
             db.Bodies.Add(new Body
             {
                 PatientId = copy.Id,
-                BodyPartsJson = originalBody?.BodyPartsJson ?? BodyRegions.DefaultBodyPartsJson(),
+                BodyPartsJson = boundBody?.BodyPartsJson ?? BodyRegions.DefaultBodyPartsJson(),
             });
 
             audit.LogFieldWrite(User, "patient", copy.Id, copy.Id, "created", null, "copy");
-            audit.LogFieldWrite(User, "patient", copy.Id, copy.Id, "copiedFromPatientId", null, original.Id);
+            audit.LogFieldWrite(User, "patient", copy.Id, copy.Id, "copiedFromPatientId", null, originId);
+            LogCopiedValues(copy);
             await db.SaveChangesAsync();
 
             await notifier.PatientUpdatedAsync(copy, true);
@@ -137,6 +142,27 @@ public class PersonsController(AppDbContext db, AuditService audit, SceneNotifie
         await PublishScenePatientListAsync(request.OperationSceneId);
 
         return StatusCode(201, new VerifyQrResult(PatientResponse.From(patient), true));
+    }
+
+    // One audit row per copied value, so the copy's triage history is complete on its own (FR-SIT-08).
+    private void LogCopiedValues(Patient copy)
+    {
+        (string Field, object? Value)[] values =
+        [
+            ("name", copy.Name),
+            ("triagefarbe", copy.Triagefarbe),
+            ("atmung", copy.Atmung),
+            ("blutung", copy.Blutung),
+            ("radialispuls", copy.Radialispuls),
+            ("transport", copy.Transport),
+            ("dringend", copy.Dringend),
+            ("kontaminiert", copy.Kontaminiert),
+            ("location", copy.LatitudePatient is null && copy.IndoorLocation is null ? null : FieldWriteDecisions.Location(copy)),
+        ];
+        foreach (var (field, value) in values)
+        {
+            if (value is not null) audit.LogFieldWrite(User, "patient", copy.Id, copy.Id, field, null, value);
+        }
     }
 
     [HttpPost("persons/manual")]
