@@ -157,11 +157,17 @@ test('responder completes triage and protocol against the real backend', async (
   await expect(page.getByText('Gespeichert.')).toBeVisible();
 
   await page.getByRole('link', { name: 'Körper vorne markieren' }).click();
-  const region = page.locator('.body-region-map button').first();
+  // The PLS shapes can be smaller than a touch target; the list operates the same regions.
+  await page.getByText('Regionen als Liste bedienen').click();
+  const region = page
+    .locator('app-body-region-map details')
+    .getByRole('button', { name: /^Brust links:/ });
+  const shape = page.locator('app-body-region-map [data-region="brust_links"]');
   expect((await region.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await expect(region).toHaveAttribute('aria-pressed', 'false');
   await region.click();
   await expect(region).toHaveAttribute('aria-pressed', 'true');
+  await expect(shape).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('link', { name: 'Zurück zur Triage' }).click();
 
   await page.getByRole('link', { name: 'Ambulanzprotokoll' }).click();

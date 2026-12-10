@@ -76,7 +76,12 @@ for (const viewport of [
     await left.click();
     await expect(left).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(() => writes.length).toBe(1);
-    expect(writes[0]).toEqual({ idpatient: 7, bodyPartId: 'hand_links_vorne', isClicked: true });
+    expect(writes[0]).toEqual({
+      idpatient: 7,
+      bodyPartId: 'hand_links_vorne',
+      isClicked: true,
+      clientUpdatedAt: expect.any(String),
+    });
     await right.focus();
     await page.keyboard.press('Space');
     await expect.poll(() => writes.length).toBe(2);
@@ -98,6 +103,15 @@ for (const viewport of [
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
+    await page.evaluate(() => document.documentElement.classList.add('theme-dark'));
+    await expect(svg).toHaveCSS('background-color', 'rgb(16, 42, 67)');
+    await expect(svg.locator('[data-region="brustwirbel"]')).toHaveCSS(
+      'fill',
+      'rgb(100, 120, 139)',
+    );
+    await page
+      .locator('app-body-region-map figure')
+      .screenshot({ path: testInfo.outputPath(`back-dark-${viewport.width}.png`) });
   });
 }
 
@@ -176,7 +190,7 @@ for (const width of [390, 1280]) {
     await expect
       .poll(() => written)
       .toEqual({
-        bodyParts: { ...demoParts(), hand_links_vorne: 1 },
+        bodyParts: { hand_links_vorne: 1 },
         correctionReason: 'Markierung korrigiert',
       });
     await expect(maps.first().getByLabel('Altdaten der Körperkarte')).toHaveCount(0);
