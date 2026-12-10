@@ -68,7 +68,7 @@ test('body-map fallback, reload and retry preserve the original click time and w
     }
   });
   await page.goto('/body/front');
-  await page.getByRole('button', { name: 'kopf', exact: true }).click();
+  await page.locator('[data-region="kopf_vorne"]').click();
   await expect.poll(async () => (await queued(page))[0]?.attemptCount).toBe(1);
   const original = (await queued(page))[0];
   expect(original.body.clientUpdatedAt).toMatch(/^\d{4}-\d\d-\d\dT.*Z$/);
@@ -118,10 +118,7 @@ async function openBodyMap(
       : handleWrite(route),
   );
   await page.goto('/body/front');
-  await expect(page.getByRole('button', { name: 'kopf', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'false',
-  );
+  await expect(page.locator('[data-region="kopf_vorne"]')).toHaveAttribute('aria-pressed', 'false');
 }
 
 function rejected(serverValue: number) {
@@ -142,11 +139,11 @@ for (const serverValue of [0, 1]) {
     page,
   }) => {
     await openBodyMap(page, (route) => route.fulfill({ json: rejected(serverValue) }));
-    await page.getByRole('button', { name: 'kopf', exact: true }).click();
+    await page.locator('[data-region="kopf_vorne"]').click();
     await expect(
-      page.getByRole('alert').filter({ hasText: 'kopf (vorne): Deine Änderung' }),
-    ).toContainText('kopf (vorne): Deine Änderung wurde nicht übernommen');
-    await expect(page.getByRole('button', { name: 'kopf', exact: true })).toHaveAttribute(
+      page.getByRole('alert').filter({ hasText: 'Kopf (vorne): Deine Änderung' }),
+    ).toContainText('Kopf (vorne): Deine Änderung wurde nicht übernommen');
+    await expect(page.locator('[data-region="kopf_vorne"]')).toHaveAttribute(
       'aria-pressed',
       String(serverValue === 1),
     );
@@ -174,7 +171,7 @@ for (const serverValue of [0, 1]) {
         await route.fulfill({ json: rejected(serverValue) });
       }
     });
-    const marker = page.getByRole('button', { name: 'kopf', exact: true });
+    const marker = page.locator('[data-region="kopf_vorne"]');
     await marker.click();
     await expect.poll(async () => (await queued(page))[0]?.attemptCount).toBe(1);
     await page.reload();
@@ -190,7 +187,7 @@ for (const serverValue of [0, 1]) {
     await expect.poll(async () => (await queued(page)).length).toBe(0);
     await expect(
       page.getByRole('alert').filter({ hasText: 'Deine Änderung wurde nicht übernommen' }),
-    ).toContainText('kopf (vorne)');
+    ).toContainText('Kopf (vorne)');
     await expect(marker).toHaveAttribute('aria-pressed', String(serverValue === 1));
     expect(writes).toHaveLength(3);
     expect(writes[1]).toEqual(writes[0]);
@@ -213,7 +210,7 @@ test('late offline rejection keeps a newer local UUID, queue item and displayed 
     if (count === 1) await context.setOffline(true);
     await route.abort('failed');
   });
-  const marker = page.getByRole('button', { name: 'kopf', exact: true });
+  const marker = page.locator('[data-region="kopf_vorne"]');
   await marker.click();
   await expect.poll(async () => (await queued(page))[0]?.attemptCount).toBe(1);
   const original = (await queued(page))[0];

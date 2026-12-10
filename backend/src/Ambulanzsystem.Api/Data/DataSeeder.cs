@@ -100,22 +100,14 @@ public static class DataSeeder
 
         var scene = new OperationScene
         {
-            Name = "Demo-Event Wien",
-            Description = "Seeded demo scene for local development.",
+            Name = DevelopmentSamples.SceneName,
+            Description = DevelopmentSamples.SceneDescription,
             Active = true,
         };
         db.OperationScenes.Add(scene);
         await db.SaveChangesAsync();
 
-        (string color, double lat, double lng)[] demoPatients =
-        [
-            ("rot", 48.2082, 16.3738),
-            ("gelb", 48.2100, 16.3700),
-            ("gruen", 48.2050, 16.3750),
-            ("schwarz", 48.2000, 16.3800),
-        ];
-
-        foreach (var (color, lat, lng) in demoPatients)
+        foreach (var (color, lat, lng) in DevelopmentSamples.Patients)
         {
             var patient = new Patient
             {

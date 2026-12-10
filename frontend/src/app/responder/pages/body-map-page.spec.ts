@@ -36,16 +36,22 @@ describe('BodyMapPage durable intents', () => {
   function page(): any {
     return TestBed.runInInjectionContext(() => new BodyMapPage());
   }
-  function complete(writeId: string, value: number, rejected = false, superseded = false) {
+  function complete(
+    writeId: string,
+    value: number,
+    rejected = false,
+    superseded = false,
+    region = 'kopf_vorne',
+  ) {
     queue.bodyPartResults.set([
       {
         patientId: 7,
         sourcePatientId: 7,
-        region: 'kopf_vorne',
+        region,
         writeId,
         superseded,
         record: {
-          bodyParts: { kopf_vorne: value },
+          bodyParts: { [region]: value },
           writeResult: {
             outcome: rejected ? 'rejected' : 'applied',
             conflictReason: rejected ? 'older_edit' : null,
@@ -93,9 +99,18 @@ describe('BodyMapPage durable intents', () => {
     complete(queue.queueBodyPart.mock.calls[0][2], value, true);
     expect(instance.isMarked('kopf_vorne')).toBe(value === 1);
     expect(instance.conflictMessages()[0]).toContain(
-      'kopf (vorne): Deine Änderung wurde nicht übernommen',
+      'Kopf (vorne): Deine Änderung wurde nicht übernommen',
     );
   });
+  // Four back regions carry no _hinten suffix, so the view has to come from the catalog.
+  it.each(['brustwirbel', 'lendenwirbel', 'ruecken_links', 'ruecken_rechts', 'kopf_hinten'])(
+    'names the back view in a rejected edit of %s',
+    (region) => {
+      const instance = page();
+      complete(crypto.randomUUID(), 1, true, false, region);
+      expect(instance.conflictMessages()[0]).toContain('(hinten): Deine Änderung');
+    },
+  );
   it('preserves a newer local region intent when an older rejection arrives', () => {
     const instance = page();
     instance.toggle('kopf_vorne');

@@ -32,15 +32,14 @@ export async function openEditor(page: Page, kind: Kind) {
   await page.goto(kind === 'body-part' ? '/body/front' : '/triage');
   await expect(
     page.getByRole('heading', {
-      name: kind === 'body-part' ? 'Vorne' : 'Triage erfassen',
+      name: kind === 'body-part' ? 'Körperkarte' : 'Triage erfassen',
       exact: true,
     }),
   ).toBeVisible();
 }
 export async function edit(page: Page, kind: Kind, newer = false) {
   if (kind === 'triage') await page.getByLabel('Transport', { exact: true }).setChecked(!newer);
-  else if (kind === 'body-part')
-    await page.getByRole('button', { name: 'kopf', exact: true }).click();
+  else if (kind === 'body-part') await page.locator('[data-region="kopf_vorne"]').click();
   else {
     await page.getByLabel('Latitude', { exact: true }).fill(newer ? '48.3' : '48.2');
     await page.getByLabel('Longitude', { exact: true }).fill(newer ? '16.4' : '16.3');
@@ -71,7 +70,7 @@ export async function expectNewer(page: Page, kind: Kind) {
   if (kind === 'triage')
     await expect(page.getByLabel('Transport', { exact: true })).not.toBeChecked();
   else if (kind === 'body-part')
-    await expect(page.getByRole('button', { name: 'kopf', exact: true })).toHaveAttribute(
+    await expect(page.locator('[data-region="kopf_vorne"]')).toHaveAttribute(
       'aria-pressed',
       'false',
     );

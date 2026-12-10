@@ -35,7 +35,7 @@ public class BodyPartsConcurrencyTests(WebApplicationFactory<Program> factory) :
             var requests = new[]
             {
                 ToggleAsync(token, patient.id, "kopf_vorne", true, start.Task),
-                ToggleAsync(token, patient.id, "brust_links_vorne", true, start.Task),
+                ToggleAsync(token, patient.id, "brust_links", true, start.Task),
             };
             start.SetResult();
             var responses = await Task.WhenAll(requests);
@@ -45,7 +45,7 @@ public class BodyPartsConcurrencyTests(WebApplicationFactory<Program> factory) :
                 .Content.ReadFromJsonAsync<JsonElement>();
             var parts = state.GetProperty("bodyParts");
             Assert.Equal(1, parts.GetProperty("kopf_vorne").GetInt32());
-            Assert.Equal(1, parts.GetProperty("brust_links_vorne").GetInt32());
+            Assert.Equal(1, parts.GetProperty("brust_links").GetInt32());
 
             (await ToggleAsync(token, patient.id, "kopf_vorne", true)).EnsureSuccessStatusCode();
             state = await (await admin.GetAsync($"/api/body-parts?idpatient={patient.id}"))

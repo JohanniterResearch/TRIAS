@@ -218,6 +218,24 @@ describe('AdminDashboard management search', () => {
 });
 
 describe('AdminDashboard detailed patient display', () => {
+  it('sends only edited regions and retains legacy entries in the displayed response', () => {
+    const bodyParts = { kopf_vorne: 0, bauch_vorne: 1, gesaess_hinten: 0 };
+    const updateAdminPatientBodyParts = vi.fn().mockReturnValue(of({ bodyParts }));
+    TestBed.configureTestingModule({
+      providers: [{ provide: ApiClient, useValue: { updateAdminPatientBodyParts } }],
+    });
+    const dashboard = TestBed.runInInjectionContext(() => new AdminDashboard());
+    dashboard['managedPatient'].set({ editReference: 'opaque' } as never);
+    dashboard['managedPatientDetails'].set({ bodyParts } as never);
+    dashboard['setManagedBodyPart']('hand_links_vorne', true);
+    dashboard['saveManagedBodyParts']();
+    expect(updateAdminPatientBodyParts).toHaveBeenCalledWith('opaque', {
+      bodyParts: { hand_links_vorne: 1 },
+    });
+    expect(dashboard['managedPatientDetails']()?.bodyParts).toEqual(bodyParts);
+    expect(bodyParts).not.toHaveProperty('mund');
+  });
+
   it('allows detailed corrections without a reason', () => {
     const updateAdminPatientBodyParts = vi.fn().mockReturnValue(of({}));
     TestBed.configureTestingModule({
@@ -237,8 +255,30 @@ describe('AdminDashboard detailed patient display', () => {
     expect(dashboard['managedBodyPartsForm'].controls.correctionReason.valid).toBe(true);
     dashboard['saveManagedBodyParts']();
     expect(updateAdminPatientBodyParts).toHaveBeenCalledWith('opaque', {
-      bodyParts: { kopf_vorne: 0 },
+      bodyParts: {},
     });
+  });
+
+  // Anything else would write the snapshot back over a responder's newer marking.
+  it('does not send a region that was toggled back or already saved', () => {
+    const updateAdminPatientBodyParts = vi
+      .fn()
+      .mockReturnValue(of({ bodyParts: { kopf_vorne: 1, mund: 0 } }));
+    TestBed.configureTestingModule({
+      providers: [{ provide: ApiClient, useValue: { updateAdminPatientBodyParts } }],
+    });
+    const dashboard = TestBed.runInInjectionContext(() => new AdminDashboard());
+    dashboard['managedPatient'].set({ editReference: 'opaque' } as never);
+    dashboard['managedPatientDetails'].set({ bodyParts: { kopf_vorne: 0, mund: 0 } } as never);
+    dashboard['setManagedBodyPart']('mund', true);
+    dashboard['setManagedBodyPart']('mund', false);
+    dashboard['setManagedBodyPart']('kopf_vorne', true);
+    dashboard['saveManagedBodyParts']();
+    dashboard['saveManagedBodyParts']();
+    expect(updateAdminPatientBodyParts.mock.calls.map(([, body]) => body.bodyParts)).toEqual([
+      { kopf_vorne: 1 },
+      {},
+    ]);
   });
 
   it('saves the yes/no stammdaten as checkbox booleans', () => {

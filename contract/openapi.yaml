@@ -1125,8 +1125,8 @@ paths:
     get:
       tags: [body-parts]
       operationId: getBodyParts
-      description: Returns the complete canonical body-region marker state for the requested patient.
-      summary: Full region-toggle body state for a patient (all canonical keys always present). Policy TriageWrite.
+      description: Returns stored body-region markers without mapping or filling historical data. New cards have all 59 canonical keys.
+      summary: Stored region-toggle body state, preserving historical entries. Policy TriageWrite.
       parameters:
         - name: idpatient
           in: query
@@ -1134,7 +1134,7 @@ paths:
           schema: { type: integer }
       responses:
         "200":
-          description: Region-state map, one entry per key in contract/body-regions.json.
+          description: Stored region-state map, including legacy entries and absent (not recorded) regions.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/BodyParts" }
@@ -1144,7 +1144,8 @@ paths:
       tags: [body-parts]
       operationId: updateBodyPart
       description: >-
-        Sets one validated body-region marker and returns the patient's complete updated marker state.
+        Sets one validated body-region marker and returns the patient's stored marker state, preserving all other entries.
+        Exact previously processed legacy orders are recognized before rejecting retired keys; new orders for retired keys return 400 without effects.
         With Idempotency-Key, a repeated order for the same patient returns the current marker state
         without another write, audit or notification. Reusing the key with a different order returns 409.
         Without the header, duplicate detection is not performed.
@@ -1179,7 +1180,7 @@ paths:
               required: [idpatient, bodyPartId, isClicked]
               properties:
                 idpatient: { type: integer }
-                bodyPartId: { type: string, description: One key from contract/body-regions.json. }
+                bodyPartId: { $ref: "#/components/schemas/BodyRegionKey" }
                 isClicked: { type: boolean }
                 clientUpdatedAt: { type: string, format: date-time, description: UTC edit time captured at the user action before the first send; optional for legacy orders. }
       responses:
@@ -1465,10 +1466,14 @@ components:
         qrCodeBound: { type: boolean }
         auditEntries: { type: array, items: { $ref: "#/components/schemas/AdminPatientAuditEntry" } }
     AdminBodyPartsUpdate:
+      description: Sparse merge of canonical regions. Omitted entries and legacy data are preserved; unknown input keys are rejected.
       type: object
       required: [bodyParts]
       properties:
-        bodyParts: { type: object, additionalProperties: { type: integer } }
+        bodyParts:
+          type: object
+          propertyNames: { $ref: "#/components/schemas/BodyRegionKey" }
+          additionalProperties: { type: integer, enum: [0, 1] }
         correctionReason: { type: string, maxLength: 500 }
     AvailablePatientQrCode:
       type: object
@@ -1601,6 +1606,9 @@ components:
         before: { type: [string, "null"] }
         after: { type: [string, "null"] }
 
+    BodyRegionKey:
+      $ref: "./schemas/body-region-key.schema.json"
+
     BodyParts:
       type: object
       required: [idpatient, bodyParts]
@@ -1608,7 +1616,7 @@ components:
         idpatient: { type: integer }
         bodyParts:
           type: object
-          description: One entry per key in contract/body-regions.json; 0 = unmarked, non-zero = marked.
+          description: New cards contain the 59 keys in contract/body-regions.json. Historical cards may be sparse and retain unknown legacy keys verbatim. Missing keys mean not recorded; 0 = unmarked, non-zero = marked. A zero value is not a confirmed negative finding.
           additionalProperties: { type: integer }
         updatedAt: { type: string, format: date-time }
         writeResult:

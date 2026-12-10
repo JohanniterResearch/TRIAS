@@ -71,6 +71,43 @@ describe('OfflineQueueService', () => {
     service = TestBed.inject(OfflineQueueService);
   });
 
+  it('preserves a rejected legacy body order verbatim and blocks automatic retries', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    const body = { idpatient: 7, bodyPartId: 'bauch_vorne' as const, isClicked: true };
+    const original = {
+      id: 'body-part:7:bauch_vorne',
+      type: 'body-part',
+      patientId: 7,
+      body,
+      writeId: 'old-order-uuid',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    let stored: any = structuredClone(original);
+    vi.spyOn(service as any, 'items').mockImplementation(async () => [stored]);
+    vi.spyOn(service as any, 'realPatientId').mockResolvedValue(7);
+    vi.spyOn(service as any, 'replaceIfCurrent').mockImplementation(
+      async (_item: any, next: any) => {
+        stored = next;
+        return true;
+      },
+    );
+    const remove = vi.spyOn(service as any, 'deleteIfCurrent');
+    api.toggleBodyPart.mockReturnValue(
+      throwError(
+        () =>
+          new ApiRequestError(400, {
+            error: 'Alte Körperregion: keine automatische Zuordnung freigegeben.',
+          }),
+      ),
+    );
+    await service.flush(true);
+    await service.flush(true);
+    expect(api.toggleBodyPart).toHaveBeenCalledOnce();
+    expect(api.toggleBodyPart).toHaveBeenCalledWith(body, original.writeId);
+    expect(stored).toMatchObject({ ...original, state: 'blocked', errorStatus: 400 });
+    expect(remove).not.toHaveBeenCalled();
+  });
+
   it.each(['triage', 'location', 'body-part', 'manual-patient'])(
     'durably upgrades legacy %s identity without inventing an edit time',
     async (type) => {
@@ -724,7 +761,7 @@ describe('OfflineQueueService', () => {
     expect(api.toggleBodyPart).toHaveBeenCalledWith(
       {
         idpatient: 9,
-        bodyPartId: 'kopf_vorne',
+        bodyPartId: 'kopf_vorne' as const,
         isClicked: true,
       },
       'body-write',
@@ -748,7 +785,7 @@ describe('OfflineQueueService', () => {
   it('keeps the online writeId of a queued body-part order and assigns one otherwise', async () => {
     const added: any[] = [];
     vi.spyOn(service as any, 'add').mockImplementation((item: any) => added.push(item));
-    const body = { idpatient: 7, bodyPartId: 'kopf_vorne', isClicked: true };
+    const body = { idpatient: 7, bodyPartId: 'kopf_vorne', isClicked: true } as const;
 
     await service.queueBodyPart(7, body, 'online-write');
     await service.queueBodyPart(7, body);
@@ -763,7 +800,7 @@ describe('OfflineQueueService', () => {
     const writeId = crypto.randomUUID();
     const body = {
       idpatient: 7,
-      bodyPartId: 'kopf_vorne',
+      bodyPartId: 'kopf_vorne' as const,
       isClicked: true,
       clientUpdatedAt: '2026-11-01T10:00:00.000Z',
     };

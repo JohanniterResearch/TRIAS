@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Ambulanzsystem.Api.Dtos;
 
+// Read the stored dictionary verbatim: historical keys and absent regions carry information.
 public record BodyPartsResponse(int Idpatient, Dictionary<string, int> BodyParts, DateTime UpdatedAt,
     BodyPartWriteResult? WriteResult = null);
 

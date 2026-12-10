@@ -1,61 +1,1015 @@
 {
-  "$comment": "Canonical region keys for the triage region-toggle body map (recreation spec §2.1 Body / §3.7). Single source of truth: backend seeds every new patient's Body with all keys = 0; frontend renders exactly this list and never infers it from API responses. Separate from the Ambulanzprotokoll coordinate body map (OD-05).",
-  "front": [
-    "kopf_vorne",
-    "gesicht_vorne",
-    "auge_links_vorne",
-    "auge_rechts_vorne",
-    "hals_vorne",
-    "schulter_links_vorne",
-    "schulter_rechts_vorne",
-    "brust_links_vorne",
-    "brust_rechts_vorne",
-    "oberarm_links_vorne",
-    "oberarm_rechts_vorne",
-    "ellenbogen_links_vorne",
-    "ellenbogen_rechts_vorne",
-    "unterarm_links_vorne",
-    "unterarm_rechts_vorne",
-    "hand_links_vorne",
-    "hand_rechts_vorne",
-    "bauch_vorne",
-    "becken_vorne",
-    "genitalbereich_vorne",
-    "oberschenkel_links_vorne",
-    "oberschenkel_rechts_vorne",
-    "knie_links_vorne",
-    "knie_rechts_vorne",
-    "unterschenkel_links_vorne",
-    "unterschenkel_rechts_vorne",
-    "fuss_links_vorne",
-    "fuss_rechts_vorne"
-  ],
-  "back": [
-    "kopf_hinten",
-    "nacken_hinten",
-    "schulter_links_hinten",
-    "schulter_rechts_hinten",
-    "ruecken_oben_hinten",
-    "ruecken_mitte_hinten",
-    "ruecken_unten_hinten",
-    "oberarm_links_hinten",
-    "oberarm_rechts_hinten",
-    "ellenbogen_links_hinten",
-    "ellenbogen_rechts_hinten",
-    "unterarm_links_hinten",
-    "unterarm_rechts_hinten",
-    "hand_links_hinten",
-    "hand_rechts_hinten",
-    "gesaess_hinten",
-    "oberschenkel_links_hinten",
-    "oberschenkel_rechts_hinten",
-    "kniekehle_links_hinten",
-    "kniekehle_rechts_hinten",
-    "unterschenkel_links_hinten",
-    "unterschenkel_rechts_hinten",
-    "ferse_links_hinten",
-    "ferse_rechts_hinten",
-    "fuss_links_hinten",
-    "fuss_rechts_hinten"
+  "$comment": "PLS regions, exact SVG attributes and initialization paint order. Source: PLS 71b67d0; persisted field IDs: local origin/main 7df5ff8. Body sides refer to the patient. No legacy mapping. The protocol coordinate map is independent.",
+  "version": 2,
+  "viewBoxes": {
+    "front": "0 0 105 201",
+    "back": "0 0 103 202"
+  },
+  "regions": [
+    {
+      "id": "hals_vorne",
+      "label": "Hals",
+      "view": "front",
+      "side": null,
+      "plsFieldId": 100,
+      "order": 0,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "14.108405",
+          "height": "11.214372",
+          "x": "44.495739",
+          "y": "38.345917"
+        }
+      }
+    },
+    {
+      "id": "brust_links",
+      "label": "Brust links",
+      "view": "front",
+      "side": "left",
+      "plsFieldId": 101,
+      "order": 1,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "19.004412",
+          "height": "34.00441",
+          "x": "51.497795",
+          "y": "49.497795"
+        }
+      }
+    },
+    {
+      "id": "brust_rechts",
+      "label": "Brust rechts",
+      "view": "front",
+      "side": "right",
+      "plsFieldId": 102,
+      "order": 2,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "19.004412",
+          "height": "34.00441",
+          "x": "32.497795",
+          "y": "49.497795"
+        }
+      }
+    },
+    {
+      "id": "leiste_links_vorne",
+      "label": "Leiste links",
+      "view": "front",
+      "side": "left",
+      "plsFieldId": 103,
+      "order": 3,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "19.17296",
+          "height": "23.152252",
+          "x": "51.5",
+          "y": "82.5"
+        }
+      }
+    },
+    {
+      "id": "leiste_rechts_vorne",
+      "label": "Leiste rechts",
+      "view": "front",
+      "side": "right",
+      "plsFieldId": 104,
+      "order": 4,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "19.004314",
+          "height": "23.156567",
+          "x": "32.497841",
+          "y": "82.497841"
+        }
+      }
+    },
+    {
+      "id": "oberschenkel_rechts_vorne",
+      "label": "Oberschenkel rechts",
+      "view": "front",
+      "side": "right",
+      "plsFieldId": 105,
+      "order": 5,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "7.5968332",
+          "height": "37.260658",
+          "x": "45.877144",
+          "y": "104.16055",
+          "transform": "rotate(11.084325)"
+        }
+      }
+    },
+    {
+      "id": "unterschenkel_links_vorne",
+      "label": "Unterschenkel links",
+      "view": "front",
+      "side": "left",
+      "plsFieldId": 106,
+      "order": 6,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "7.5968332",
+          "height": "31.472595",
+          "x": "74.883072",
+          "y": "154.83069"
+        }
+      }
+    },
+    {
+      "id": "oberschenkel_links_vorne",
+      "label": "Oberschenkel links",
+      "view": "front",
+      "side": "left",
+      "plsFieldId": 107,
+      "order": 7,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "7.5968332",
+          "height": "37.260658",
+          "x": "47.448467",
+          "y": "122.23477",
+          "transform": "rotate(-10.379456)"
+        }
+      }
+    },
+    {
+      "id": "unterschenkel_rechts_vorne",
+      "label": "Unterschenkel rechts",
+      "view": "front",
+      "side": "right",
+      "plsFieldId": 108,
+      "order": 8,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "7.5968332",
+          "height": "31.472595",
+          "x": "16.278927",
+          "y": "155.19244"
+        }
+      }
+    },
+    {
+      "id": "oberarm_links_vorne",
+      "label": "Oberarm links",
+      "view": "front",
+      "side": "left",
+      "plsFieldId": 109,
+      "order": 9,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "5.608892",
+          "height": "25.70512",
+          "x": "31.055252",
+          "y": "85.254852",
+          "transform": "matrix(0.84710696,-0.53142243,0.57047303,0.82131633,0,0)"
+        }
+      }
+    },
+    {
+      "id": "oberarm_rechts_vorne",
+      "label": "Oberarm rechts",
+      "view": "front",
+      "side": "right",
+      "plsFieldId": 110,
+      "order": 10,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "5.3013601",
+          "height": "29.510719",
+          "x": "43.3629",
+          "y": "30.410044",
+          "transform": "matrix(0.85927699,0.51151056,-0.44289859,0.89657171,0,0)"
+        }
+      }
+    },
+    {
+      "id": "unterarm_links_vorne",
+      "label": "Unterarm links",
+      "view": "front",
+      "side": "left",
+      "plsFieldId": 111,
+      "order": 11,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "5.7880635",
+          "height": "31.472595",
+          "x": "91.885506",
+          "y": "78.138855"
+        }
+      }
+    },
+    {
+      "id": "unterarm_rechts_vorne",
+      "label": "Unterarm rechts",
+      "view": "front",
+      "side": "right",
+      "plsFieldId": 112,
+      "order": 12,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "5.7880635",
+          "height": "31.472595",
+          "x": "8.3203363",
+          "y": "81.39463"
+        }
+      }
+    },
+    {
+      "id": "genital_vorne",
+      "label": "Genitalbereich",
+      "view": "front",
+      "side": null,
+      "plsFieldId": 113,
+      "order": 13,
+      "svg": {
+        "element": "path",
+        "attributes": {
+          "d": "m 36.785142,106.2725 h 29.999996 l -15.23523,12.96018 z"
+        }
+      }
+    },
+    {
+      "id": "kopf_vorne",
+      "label": "Kopf",
+      "view": "front",
+      "side": null,
+      "plsFieldId": 114,
+      "order": 14,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "52.273449",
+          "cy": "20.800844",
+          "rx": "21.162607",
+          "ry": "18.630329"
+        }
+      }
+    },
+    {
+      "id": "schulter_links_vorne",
+      "label": "Schulter links",
+      "view": "front",
+      "side": "left",
+      "plsFieldId": 115,
+      "order": 15,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "73.978683",
+          "cy": "50.102921",
+          "rx": "6.3306942",
+          "ry": "5.6071858"
+        }
+      }
+    },
+    {
+      "id": "schulter_rechts_vorne",
+      "label": "Schulter rechts",
+      "view": "front",
+      "side": "right",
+      "plsFieldId": 116,
+      "order": 16,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "28.035931",
+          "cy": "49.017662",
+          "rx": "6.3306942",
+          "ry": "5.6071858"
+        }
+      }
+    },
+    {
+      "id": "huefte_links_vorne",
+      "label": "Hüfte links",
+      "view": "front",
+      "side": "left",
+      "plsFieldId": 117,
+      "order": 17,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "72.53167",
+          "cy": "106.53654",
+          "rx": "6.3306942",
+          "ry": "5.6071858"
+        }
+      }
+    },
+    {
+      "id": "huefte_rechts_vorne",
+      "label": "Hüfte rechts",
+      "view": "front",
+      "side": "right",
+      "plsFieldId": 118,
+      "order": 18,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "30.568203",
+          "cy": "107.98357",
+          "rx": "6.3306942",
+          "ry": "5.6071858"
+        }
+      }
+    },
+    {
+      "id": "knie_links_vorne",
+      "label": "Knie links",
+      "view": "front",
+      "side": "left",
+      "plsFieldId": 119,
+      "order": 19,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "79.404991",
+          "cy": "150.67052",
+          "rx": "6.3306942",
+          "ry": "5.6071858"
+        }
+      }
+    },
+    {
+      "id": "knie_rechts_vorne",
+      "label": "Knie rechts",
+      "view": "front",
+      "side": "right",
+      "plsFieldId": 120,
+      "order": 20,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "20.077335",
+          "cy": "151.03227",
+          "rx": "6.3306942",
+          "ry": "5.6071858"
+        }
+      }
+    },
+    {
+      "id": "ellbogen_rechts_vorne",
+      "label": "Ellbogen rechts",
+      "view": "front",
+      "side": "right",
+      "plsFieldId": 121,
+      "order": 21,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "11.937879",
+          "cy": "79.766754",
+          "rx": "5.0645556",
+          "ry": "4.521924"
+        }
+      }
+    },
+    {
+      "id": "ellbogen_links_vorne",
+      "label": "Ellbogen links",
+      "view": "front",
+      "side": "left",
+      "plsFieldId": 122,
+      "order": 22,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "94.056038",
+          "cy": "75.425705",
+          "rx": "5.7880635",
+          "ry": "4.883678"
+        }
+      }
+    },
+    {
+      "id": "fuss_rechts_vorne",
+      "label": "Fuß rechts",
+      "view": "front",
+      "side": "right",
+      "plsFieldId": 123,
+      "order": 23,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "18.087696",
+          "cy": "191.72961",
+          "rx": "7.9585872",
+          "ry": "6.5115709"
+        }
+      }
+    },
+    {
+      "id": "fuss_links_vorne",
+      "label": "Fuß links",
+      "view": "front",
+      "side": "left",
+      "plsFieldId": 124,
+      "order": 24,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "79.947617",
+          "cy": "191.0061",
+          "rx": "7.9585872",
+          "ry": "6.5115709"
+        }
+      }
+    },
+    {
+      "id": "auge_rechts",
+      "label": "Auge rechts",
+      "view": "front",
+      "side": "right",
+      "plsFieldId": 125,
+      "order": 25,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "42.68697",
+          "cy": "15.736297",
+          "rx": "5.0645552",
+          "ry": "4.521924"
+        }
+      }
+    },
+    {
+      "id": "auge_links",
+      "label": "Auge links",
+      "view": "front",
+      "side": "left",
+      "plsFieldId": 126,
+      "order": 26,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "60.051159",
+          "cy": "16.098051",
+          "rx": "5.0645552",
+          "ry": "4.521924"
+        }
+      }
+    },
+    {
+      "id": "mund",
+      "label": "Mund",
+      "view": "front",
+      "side": null,
+      "plsFieldId": 127,
+      "order": 27,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "19.17296",
+          "height": "6.5115709",
+          "x": "41.963459",
+          "y": "25.322775"
+        }
+      }
+    },
+    {
+      "id": "hand_links_vorne",
+      "label": "Hand links",
+      "view": "front",
+      "side": "left",
+      "plsFieldId": 128,
+      "order": 28,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "94.056023",
+          "cy": "112.50549",
+          "rx": "7.9585872",
+          "ry": "6.5115709"
+        }
+      }
+    },
+    {
+      "id": "hand_rechts_vorne",
+      "label": "Hand rechts",
+      "view": "front",
+      "side": "right",
+      "plsFieldId": 129,
+      "order": 29,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "10.852616",
+          "cy": "116.48479",
+          "rx": "7.9585872",
+          "ry": "6.5115709"
+        }
+      }
+    },
+    {
+      "id": "kopf_hinten",
+      "label": "Kopf",
+      "view": "back",
+      "side": null,
+      "plsFieldId": 130,
+      "order": 0,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "51.188187",
+          "cy": "20.800844",
+          "rx": "21.162607",
+          "ry": "18.630329"
+        }
+      }
+    },
+    {
+      "id": "hals_hinten",
+      "label": "Hals",
+      "view": "back",
+      "side": null,
+      "plsFieldId": 131,
+      "order": 1,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "14.108405",
+          "height": "11.214372",
+          "x": "43.410477",
+          "y": "38.345917"
+        }
+      }
+    },
+    {
+      "id": "ruecken_rechts",
+      "label": "Rücken rechts",
+      "view": "back",
+      "side": "right",
+      "plsFieldId": 132,
+      "order": 2,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "11.937881",
+          "height": "43.410473",
+          "x": "58.242386",
+          "y": "49.560295"
+        }
+      }
+    },
+    {
+      "id": "oberschenkel_rechts_hinten",
+      "label": "Oberschenkel rechts",
+      "view": "back",
+      "side": "right",
+      "plsFieldId": 133,
+      "order": 3,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "7.5968332",
+          "height": "37.260658",
+          "x": "46.380962",
+          "y": "122.03924",
+          "transform": "rotate(-10.379456)"
+        }
+      }
+    },
+    {
+      "id": "unterschenkel_links_hinten",
+      "label": "Unterschenkel links",
+      "view": "back",
+      "side": "left",
+      "plsFieldId": 134,
+      "order": 4,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "7.5968332",
+          "height": "31.472595",
+          "x": "15.193666",
+          "y": "155.19244"
+        }
+      }
+    },
+    {
+      "id": "oberschenkel_links_hinten",
+      "label": "Oberschenkel links",
+      "view": "back",
+      "side": "left",
+      "plsFieldId": 135,
+      "order": 5,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "7.5968332",
+          "height": "37.260658",
+          "x": "44.81213",
+          "y": "104.36919",
+          "transform": "rotate(11.084325)"
+        }
+      }
+    },
+    {
+      "id": "unterschenkel_rechts_hinten",
+      "label": "Unterschenkel rechts",
+      "view": "back",
+      "side": "right",
+      "plsFieldId": 136,
+      "order": 6,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "7.5968332",
+          "height": "31.472595",
+          "x": "73.797806",
+          "y": "154.83069"
+        }
+      }
+    },
+    {
+      "id": "oberarm_links_hinten",
+      "label": "Oberarm links",
+      "view": "back",
+      "side": "left",
+      "plsFieldId": 137,
+      "order": 7,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "5.3013601",
+          "height": "29.510719",
+          "x": "42.386909",
+          "y": "30.966864",
+          "transform": "matrix(0.85927699,0.51151056,-0.44289859,0.89657171,0,0)"
+        }
+      }
+    },
+    {
+      "id": "oberarm_rechts_hinten",
+      "label": "Oberarm rechts",
+      "view": "back",
+      "side": "right",
+      "plsFieldId": 138,
+      "order": 8,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "5.608892",
+          "height": "25.70512",
+          "x": "30.162931",
+          "y": "84.677483",
+          "transform": "matrix(0.84710696,-0.53142243,0.57047303,0.82131633,0,0)"
+        }
+      }
+    },
+    {
+      "id": "unterarm_links_hinten",
+      "label": "Unterarm links",
+      "view": "back",
+      "side": "left",
+      "plsFieldId": 139,
+      "order": 9,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "5.7880635",
+          "height": "31.472595",
+          "x": "7.235074",
+          "y": "81.39463"
+        }
+      }
+    },
+    {
+      "id": "unterarm_rechts_hinten",
+      "label": "Unterarm rechts",
+      "view": "back",
+      "side": "right",
+      "plsFieldId": 140,
+      "order": 10,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "5.7880635",
+          "height": "31.472595",
+          "x": "90.80024",
+          "y": "78.138855"
+        }
+      }
+    },
+    {
+      "id": "becken_links_hinten",
+      "label": "Becken links",
+      "view": "back",
+      "side": "left",
+      "plsFieldId": 141,
+      "order": 11,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "11.763668",
+          "height": "18.636993",
+          "x": "29.93181",
+          "y": "93.238747"
+        }
+      }
+    },
+    {
+      "id": "ruecken_links",
+      "label": "Rücken links",
+      "view": "back",
+      "side": "left",
+      "plsFieldId": 142,
+      "order": 12,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "11.937881",
+          "height": "43.410473",
+          "x": "30.387331",
+          "y": "49.560295"
+        }
+      }
+    },
+    {
+      "id": "becken_rechts_hinten",
+      "label": "Becken rechts",
+      "view": "back",
+      "side": "right",
+      "plsFieldId": 143,
+      "order": 13,
+      "svg": {
+        "element": "rect",
+        "attributes": {
+          "width": "12.113685",
+          "height": "18.625257",
+          "x": "58.154491",
+          "y": "93.244614"
+        }
+      }
+    },
+    {
+      "id": "genital_hinten",
+      "label": "Genitalbereich",
+      "view": "back",
+      "side": null,
+      "plsFieldId": 144,
+      "order": 14,
+      "svg": {
+        "element": "path",
+        "attributes": {
+          "d": "m 34.092779,113.31881 h 30 l -15.235231,12.96018 z"
+        }
+      }
+    },
+    {
+      "id": "huefte_rechts_hinten",
+      "label": "Hüfte rechts",
+      "view": "back",
+      "side": "right",
+      "plsFieldId": 145,
+      "order": 15,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "69.999382",
+          "cy": "113.77161",
+          "rx": "6.3306942",
+          "ry": "5.6071858"
+        }
+      }
+    },
+    {
+      "id": "huefte_links_hinten",
+      "label": "Hüfte links",
+      "view": "back",
+      "side": "left",
+      "plsFieldId": 146,
+      "order": 16,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "28.035913",
+          "cy": "113.40987",
+          "rx": "6.3306942",
+          "ry": "5.6071858"
+        }
+      }
+    },
+    {
+      "id": "knie_links_hinten",
+      "label": "Knie links",
+      "view": "back",
+      "side": "left",
+      "plsFieldId": 147,
+      "order": 17,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "18.992075",
+          "cy": "151.03227",
+          "rx": "6.3306942",
+          "ry": "5.6071858"
+        }
+      }
+    },
+    {
+      "id": "knie_rechts_hinten",
+      "label": "Knie rechts",
+      "view": "back",
+      "side": "right",
+      "plsFieldId": 148,
+      "order": 18,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "77.234451",
+          "cy": "150.67052",
+          "rx": "6.3306942",
+          "ry": "5.6071858"
+        }
+      }
+    },
+    {
+      "id": "ellbogen_rechts_hinten",
+      "label": "Ellbogen rechts",
+      "view": "back",
+      "side": "right",
+      "plsFieldId": 149,
+      "order": 19,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "92.970772",
+          "cy": "75.425705",
+          "rx": "5.7880635",
+          "ry": "4.883678"
+        }
+      }
+    },
+    {
+      "id": "ellbogen_links_hinten",
+      "label": "Ellbogen links",
+      "view": "back",
+      "side": "left",
+      "plsFieldId": 150,
+      "order": 20,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "10.852616",
+          "cy": "79.766754",
+          "rx": "5.0645556",
+          "ry": "4.521924"
+        }
+      }
+    },
+    {
+      "id": "fuss_rechts_hinten",
+      "label": "Fuß rechts",
+      "view": "back",
+      "side": "right",
+      "plsFieldId": 151,
+      "order": 21,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "78.86235",
+          "cy": "191.0061",
+          "rx": "7.9585872",
+          "ry": "6.5115709"
+        }
+      }
+    },
+    {
+      "id": "fuss_links_hinten",
+      "label": "Fuß links",
+      "view": "back",
+      "side": "left",
+      "plsFieldId": 152,
+      "order": 22,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "17.002436",
+          "cy": "191.72961",
+          "rx": "7.9585872",
+          "ry": "6.5115709"
+        }
+      }
+    },
+    {
+      "id": "hand_links_hinten",
+      "label": "Hand links",
+      "view": "back",
+      "side": "left",
+      "plsFieldId": 153,
+      "order": 23,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "9.767354",
+          "cy": "116.48479",
+          "rx": "7.9585872",
+          "ry": "6.5115709"
+        }
+      }
+    },
+    {
+      "id": "hand_rechts_hinten",
+      "label": "Hand rechts",
+      "view": "back",
+      "side": "right",
+      "plsFieldId": 154,
+      "order": 24,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "92.970757",
+          "cy": "112.50549",
+          "rx": "7.9585872",
+          "ry": "6.5115709"
+        }
+      }
+    },
+    {
+      "id": "schulter_rechts_hinten",
+      "label": "Schulter rechts",
+      "view": "back",
+      "side": "right",
+      "plsFieldId": 155,
+      "order": 25,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "72.893417",
+          "cy": "50.102921",
+          "rx": "6.3306942",
+          "ry": "5.6071858"
+        }
+      }
+    },
+    {
+      "id": "schulter_links_hinten",
+      "label": "Schulter links",
+      "view": "back",
+      "side": "left",
+      "plsFieldId": 156,
+      "order": 26,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "26.95067",
+          "cy": "49.017662",
+          "rx": "6.3306942",
+          "ry": "5.6071858"
+        }
+      }
+    },
+    {
+      "id": "brustwirbel",
+      "label": "Brustwirbel",
+      "view": "back",
+      "side": null,
+      "plsFieldId": 157,
+      "order": 27,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "50.392338",
+          "cy": "70.472542",
+          "rx": "6.5475974",
+          "ry": "20.232826"
+        }
+      }
+    },
+    {
+      "id": "lendenwirbel",
+      "label": "Lendenwirbel",
+      "view": "back",
+      "side": null,
+      "plsFieldId": 158,
+      "order": 28,
+      "svg": {
+        "element": "ellipse",
+        "attributes": {
+          "cx": "50.00864",
+          "cy": "101.80787",
+          "rx": "7.0820742",
+          "ry": "9.7679596"
+        }
+      }
+    }
   ]
 }
