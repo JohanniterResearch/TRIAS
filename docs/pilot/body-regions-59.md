@@ -41,49 +41,56 @@ gestrichelte Flächen und einen entsprechenden zugänglichen Namen.
 
 Unbekannte Schlüssel einschließlich ihrer originalen Zahlenwerte sind als
 Altdaten außerhalb der SVG-Karte sichtbar und nicht direkt veränderbar.
-Auch identische alte Schlüssel werden nicht anatomisch neu interpretiert.
 Die fachliche Freigabe für abweichende Altregionen und historische Seitenwahl
 steht weiterhin aus.
+
+### Gleiche Schlüssel, andere Bildseite
+
+16 links/rechts-Schlüssel der Vorderansicht (Schulter, Oberarm, Unterarm, Hand,
+Oberschenkel, Knie, Unterschenkel, Fuß) gibt es im alten und neuen Katalog. Die
+alte Karte zeichnete `_links_` im Bild links, die neue zeichnet es rechts. Aus
+dem Schlüssel lässt sich nicht ableiten, welche Körperseite gemeint war.
+
+Die Migration `GuardLegacySideBodyMarks` bricht deshalb das Upgrade ab, wenn
+eine Karte aus dem alten Katalog (erkennbar an ausgesonderten Schlüsseln) bei
+einem dieser 16 Schlüssel eine Markierung hat. Sie ändert keine Daten. Frühere
+Migrationen desselben Updates bleiben angewendet. Für belegte Demo-Daten hilft
+das unten beschriebene Werkzeug, reine Testdatenbanken können neu aufgesetzt
+werden. Echte Karten brauchen vorher eine fachliche Entscheidung.
+
+Annahme, auf der die Sperre beruht (Projektentscheidung vom 10.12.2026, keine
+fachliche Freigabe): Es gibt keine echten Bestandsmarkierungen, keine Geräte mit
+wartenden Körperkarten-Aufträgen und beim Upgrade keine noch geöffnete alte
+App-Version. Der Server erkennt die alte Bedeutung dieser 16 Schlüssel nicht und
+nimmt solche Aufträge an. Trifft die Annahme nicht zu, braucht es vor dem Upgrade
+eine Katalogkennung im Schreibauftrag.
 
 Responder-Schreibvorgänge ändern genau einen gültigen Zielschlüssel. Der
 Admin-Endpunkt führt jetzt einen sparsamen Merge aus: nur übermittelte gültige
 Schlüssel mit 0/1 werden geschrieben. Fehlende neue Schlüssel und sämtliche
-Altdaten bleiben unverändert. Neue Admin-Clients senden nur bereits vorhandene
-oder ausdrücklich bearbeitete Zielschlüssel, keine künstlichen 59 Nullwerte.
+Altdaten bleiben unverändert. Neue Admin-Clients senden nur die seit dem Laden
+geänderten Regionen. So bleibt eine Markierung erhalten, die ein Responder
+inzwischen gesetzt hat.
 Alte Admin-Clients mit unbekannten Eingabeschlüsseln erhalten 400; ihre Angaben
 werden nicht stillschweigend entfernt. Für klinische Korrekturen gilt weiterhin
 die vorhandene serverseitige Begründungsvalidierung.
 
-## Aufträge, Idempotenz und späterer Merge
-
-Der Ausgangsbranch `melanie/koerperkarte-59` basiert auf `origin/main` `0e1bf13`.
-Vorhanden sind Körperregions-Idempotenz mit Request-Prüfsumme, Audit und die
-IndexedDB-Warteschlange samt sichtbaren blockierten Aufträgen. Nicht enthalten
-sind die zusätzlichen Regionszeitstempel, Schreibentscheidungen und
-Patientenbelege aus dem separaten offenen Idempotenz-PR.
+## Aufträge und Idempotenz
 
 Bereits verarbeitete Körperregionsaufträge werden nach Berechtigungsprüfung und
 Sperre anhand ihrer unveränderten UUID und Prüfsumme geprüft, bevor ein alter
 Regionsschlüssel abgelehnt wird. Exakte Wiederholungen bleiben wirkungslos;
 abweichende Inhalte derselben UUID bleiben 409. Neue Aufträge für entfernte
 Schlüssel erhalten 400 mit einem Hinweis auf die ausstehende fachliche Zuordnung.
-Die vorhandene Offline-Behandlung blockiert solche Aufträge sichtbar, erhält
-Payload und UUID und bietet Export/manuelle Bearbeitung statt endloser Retries.
-Die Queue wird nicht beim Laden umgeschrieben.
+Die Offline-Behandlung blockiert solche Aufträge sichtbar, erhält Payload und
+UUID und bietet Export/manuelle Bearbeitung statt endloser Retries. Die Queue
+wird nicht beim Laden umgeschrieben.
 
-Beim späteren Merge des Idempotenz-PR ausdrücklich zusammenführen und testen:
-
-- Belegprüfung vor Ablehnung alter Regionsschlüssel erhalten; ursprüngliche
-  Request-Prüfsummen, UUIDs und gespeicherte Entscheidungen nicht verändern.
-- `RegionTimestampsJson` weder zurücksetzen noch mit Umstellungszeiten ergänzen.
-  Ohne fachlich freigegebenes Mapping keine Zeiten auf andere Schlüssel kopieren.
-- Historische Audit-Daten und `PatientWriteReceipt.ResultJson` unverändert
-  erhalten; auch alte Antworten können historische Regionskarten enthalten.
-- Sparsamen Admin-Merge und Altdatenanzeige in die erweiterte Schreiblogik
-  übernehmen; keine zusätzlichen Admin-Vorrangregeln in dieser Aufgabe.
-- Bestehende Queue- und Konfliktlogik des PR erhalten. Tests für Nullmarkierungen,
-  alte UUIDs, ältere/neue Bearbeitungszeiten und noch ausstehende Altaufträge
-  zusammen mit dessen Tests ausführen.
+Regionszeitstempel, Schreibentscheidungen, Belege und die Konfliktmeldungen aus
+`main` bleiben bestehen. Vorne/hinten in der Meldung kommt aus dem Katalog, weil
+vier Rückenregionen nicht auf `_hinten` enden. Es werden keine Zeiten auf andere
+Schlüssel kopiert; historische Audit-Daten und gespeicherte Antworten bleiben
+unverändert.
 
 ## Prüfungen
 
@@ -232,6 +239,8 @@ Backend:
 - `backend/tools/DemoBodyRegions/` (Werkzeug und Ausführungsanleitung)
 - `backend/src/Ambulanzsystem.Tests/DataSeederTests.cs`
 - `backend/src/Ambulanzsystem.Tests/Ambulanzsystem.Tests.csproj`
+- `backend/src/Ambulanzsystem.Api/Data/Migrations/20261210125511_GuardLegacySideBodyMarks.cs`
+- `backend/src/Ambulanzsystem.Tests/LegacySideBodyMarkGuardTests.cs`
 
 Frontend:
 
@@ -250,3 +259,15 @@ Frontend:
 Dokumentation: `docs/pilot/body-regions-59.md`.
 Seeder und Patientenanlage verwenden weiterhin `BodyRegions.DefaultBodyPartsJson()`;
 sie erhalten durch den Katalog automatisch die neuen 59 Standardregionen.
+
+## Ergänzung am 10.12.2026: Merge mit `main` und Review
+
+`main` (`6467df3`) ist zusammengeführt. Dazu kommen die Upgrade-Sperre, das
+Speichern nur geänderter Regionen im Admin, die dunkle Darstellung der neuen
+Karte, mindestens 44 px hohe Listeneinträge und die Anpassung der Browsertests
+an die neue Karte. Die SVG-Flächen behalten die PLS-Geometrie und dürfen kleiner
+als 44 px sein; dieselben Regionen sind über die Liste bedienbar.
+
+Prüfungen: 291 Backendtests (PostgreSQL 16), 311 Frontend-Unit-Tests, 33
+Offline-Browsertests und 12 Browsertests gegen das echte Backend erfolgreich.
+Ein Test auf einem physischen Gerät steht aus.
