@@ -646,7 +646,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Scan a patient QR tag. Unknown token -> 404. Unbound -> creates Patient + fully-seeded Body, binds code, links scene (201). Bound -> returns existing patient, refreshes scene link (200). Concurrency-safe (row lock) — parallel scans of the same code yield the same patient. Online-only. Policy TriageWrite.
+         * Scan a patient QR tag. Unknown token -> 404. Unbound -> creates Patient + fully-seeded Body, binds code, links scene (201). Bound -> returns the record of that patient in the target scene (200), or copies the bound record into it (201). The original is never moved. Every copy references the first record, so a tag assigned to a copy resolves the same patient. Holding the tag authorizes copying name, triage, location and body map; only access to the target scene is required. Concurrency-safe (row lock) — parallel scans of the same code yield the same patient. A repeated Idempotency-Key returns the stored result with 200. Online-only. Policy TriageWrite.
          * @description Resolves a patient QR token, creating and binding a patient when the token is still unbound.
          */
         post: operations["verifyPatientQrCode"];
@@ -1113,6 +1113,8 @@ export interface components {
             humanReadableId?: string | null;
             /** Format: uuid */
             clientGeneratedId?: string | null;
+            /** @description Null for original patients; on a scene copy, the id of the first record of this patient. */
+            copiedFromPatientId?: number | null;
             name?: string | null;
             triagefarbe?: components["schemas"]["TriageColor"] | null;
             atmung?: boolean | null;
@@ -2529,7 +2531,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Existing patient returned. */
+            /** @description Existing record of this patient in the target scene. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2538,7 +2540,7 @@ export interface operations {
                     "application/json": components["schemas"]["VerifyQrResult"];
                 };
             };
-            /** @description New patient created. */
+            /** @description New patient created, or the bound patient copied into the target scene. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -2548,7 +2550,14 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description Unknown QR token — rejected (UC-04). */
+            /** @description No access to the target scene. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown QR token (UC-04), or the bound patient no longer exists. */
             404: {
                 headers: {
                     [name: string]: unknown;

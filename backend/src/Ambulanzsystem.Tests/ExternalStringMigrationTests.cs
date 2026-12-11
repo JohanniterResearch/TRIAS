@@ -73,11 +73,11 @@ public class ExternalStringMigrationTests : IAsyncLifetime
     {
         var scene = new OperationScene { Name = "legacy-scene", Description = "d" };
         var team = new Team { Name = "legacy-team", OperationScene = scene };
-        var patient = new Patient { OperationScene = scene };
         db.OperationScenes.Add(scene);
         db.Teams.Add(team);
-        db.Patients.Add(patient);
         await db.SaveChangesAsync();
+
+        var patientId = await LegacyPatientRow.InsertAsync(db, scene.Id);
 
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE teams SET status = repeat('s', 33), name = repeat('n', 256), " +
@@ -86,12 +86,12 @@ public class ExternalStringMigrationTests : IAsyncLifetime
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE patients SET name = repeat('p', 256), location_source = repeat('o', 256), " +
             "indoor_location = repeat('i', 256), human_readable_id = repeat('h', 65) WHERE id = {0}",
-            patient.Id);
+            patientId);
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE operation_scenes SET description = repeat('x', 2001) WHERE id = {0}",
             scene.Id);
 
-        return (scene.Id, team.Id, patient.Id);
+        return (scene.Id, team.Id, patientId);
     }
 
     [Fact]
@@ -162,11 +162,11 @@ public class ExternalStringMigrationTests : IAsyncLifetime
         // doesn't trip the new preflight.
         var scene = new OperationScene { Name = new string('e', 255), Description = "d" };
         var team = new Team { Name = "boundary-team", OperationScene = scene };
-        var patient = new Patient { OperationScene = scene };
         db.OperationScenes.Add(scene);
         db.Teams.Add(team);
-        db.Patients.Add(patient);
         await db.SaveChangesAsync();
+
+        var patientId = await LegacyPatientRow.InsertAsync(db, scene.Id);
 
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE teams SET status = repeat('s', 32), name = repeat('n', 255), " +
@@ -175,7 +175,7 @@ public class ExternalStringMigrationTests : IAsyncLifetime
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE patients SET name = repeat('p', 255), location_source = repeat('o', 255), " +
             "indoor_location = repeat('i', 255), human_readable_id = repeat('h', 64) WHERE id = {0}",
-            patient.Id);
+            patientId);
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE operation_scenes SET description = repeat('x', 2000) WHERE id = {0}",
             scene.Id);
