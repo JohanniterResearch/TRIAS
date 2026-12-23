@@ -70,3 +70,9 @@ The pilot runbook and gate list are in [`docs/pilot/`](docs/pilot/).
 - Canonical triage values: `rot | gelb | gruen | schwarz` (ASCII; UI displays `grün`).
 - Body-map region keys come from `contract/body-regions.json` — never inferred from
   API responses.
+
+## License
+
+Copyright (c) 2026 Johanniter Österreich Ausbildung und Forschung gemeinnützige GmbH
+
+Licensed under the EUPL-1.2-or-later.
