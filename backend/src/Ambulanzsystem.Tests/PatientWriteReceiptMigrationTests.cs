@@ -23,20 +23,22 @@ public class PatientWriteReceiptMigrationTests
             await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(cs).UseSnakeCaseNamingConvention().Options);
             var migrator = db.GetInfrastructure().GetRequiredService<IMigrator>();
             await migrator.MigrateAsync("20261110142334_AddBodyPartWriteDecision");
-            var patient = new Patient { Name = "legacy", ClientGeneratedId = Guid.NewGuid(), OperationScene = new OperationScene { Name = "migration" } };
-            db.Patients.Add(patient); await db.SaveChangesAsync();
-            db.Bodies.Add(new Body { PatientId = patient.Id, BodyPartsJson = BodyRegions.DefaultBodyPartsJson(), RegionTimestampsJson = "{}" });
+            var scene = new OperationScene { Name = "migration" };
+            db.OperationScenes.Add(scene); await db.SaveChangesAsync();
+            var patientId = await LegacyPatientRow.InsertAsync(db, scene.Id, "legacy", Guid.NewGuid());
+            db.Bodies.Add(new Body { PatientId = patientId, BodyPartsJson = BodyRegions.DefaultBodyPartsJson(), RegionTimestampsJson = "{}" });
             var key = Guid.NewGuid();
-            db.BodyPartProcessedWrites.Add(new BodyPartProcessedWrite { PatientId = patient.Id, WriteId = key, Checksum = new string('A', 64), RejectedAsStale = true });
+            db.BodyPartProcessedWrites.Add(new BodyPartProcessedWrite { PatientId = patientId, WriteId = key, Checksum = new string('A', 64), RejectedAsStale = true });
             await db.SaveChangesAsync();
-            var createdAt = patient.CreatedAt;
+            // Raw reads: the target schema still lacks later patient columns.
+            async Task<T> Stored<T>(FormattableString sql) => (await db.Database.SqlQuery<T>(sql).ToListAsync()).Single();
+            var createdAt = await Stored<DateTime>($"SELECT created_at AS \"Value\" FROM patients");
             await migrator.MigrateAsync("20261111132316_AddPatientWriteReceipts");
             db.ChangeTracker.Clear();
             Assert.Empty(await db.PatientWriteReceipts.ToListAsync());
-            var stored = await db.Patients.SingleAsync();
-            Assert.Equal("legacy", stored.Name);
-            Assert.Equal(createdAt.Ticks / 10, stored.CreatedAt.Ticks / 10);
-            Assert.True((await db.BodyPartProcessedWrites.FindAsync(patient.Id, key))!.RejectedAsStale);
+            Assert.Equal("legacy", await Stored<string>($"SELECT name AS \"Value\" FROM patients"));
+            Assert.Equal(createdAt, await Stored<DateTime>($"SELECT created_at AS \"Value\" FROM patients"));
+            Assert.True((await db.BodyPartProcessedWrites.FindAsync(patientId, key))!.RejectedAsStale);
             Assert.Equal("{}", (await db.Bodies.SingleAsync()).RegionTimestampsJson);
         }
         finally

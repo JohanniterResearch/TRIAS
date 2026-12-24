@@ -18,8 +18,8 @@ public class AuditService(AppDbContext db)
     // its audit row commit as one transaction. BeforeJson/AfterJson are the raw scalar value
     // (kept as-is: existing consumers like PersonsController.TriageHistory pass these straight
     // through to clients and expect a bare scalar, not an object).
-    public void LogFieldWrite(ClaimsPrincipal actor, string entityType, int? entityId, int? patientId, string field, object? before, object? after, object? writeDetails = null) =>
-        LogEvent(actor.SubjectId(), actor.TokenType() ?? "unknown", "write", entityType, entityId, patientId, new[] { field }, before, after, reason: (writeDetails as FieldWriteDetail)?.Reason, writeDetails: writeDetails);
+    public void LogFieldWrite(ClaimsPrincipal actor, string entityType, int? entityId, int? patientId, string field, object? before, object? after, object? writeDetails = null, string? reason = null) =>
+        LogEvent(actor.SubjectId(), actor.TokenType() ?? "unknown", "write", entityType, entityId, patientId, new[] { field }, before, after, reason: reason ?? (writeDetails as FieldWriteDetail)?.Reason, writeDetails: writeDetails);
 
     // One audit row for a triage body-region order, including rejected attempts. Reuse the
     // existing JSON snapshots; other field-write consumers keep their scalar before/after.
